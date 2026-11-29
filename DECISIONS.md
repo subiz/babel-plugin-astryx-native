@@ -1,0 +1,17 @@
+# Architecture decisions
+
+## 1. Reuse Astryx components and translate their primitives
+
+Keep the upstream Astryx component as the source of its behavior. The plugin’s job is to translate the primitives that component renders into React Native equivalents. Examples include `span` for inline text, `div` for layout, a text `input` for editable text, and `button` for presses.
+
+When adding support for a component, inspect its upstream implementation first. If it depends on a missing primitive or interaction, implement that translation at the primitive level so other components can reuse it. Avoid creating a separate native implementation of the Astryx component.
+
+A separate implementation gives us two versions of the same behavior. Every upstream fix or API change then requires a compatibility review, and often a matching change and another round of tests. Reusing the upstream implementation keeps that maintenance work focused on the web-to-native translations.
+
+A component-specific native implementation is a rare exception. For example, the [Switch adapter](./plugin/fields.jsx) uses React Native’s platform switch. Before taking this approach, identify the behavior that primitive translation would miss and explain why the native control is worth maintaining. Keep the adapter narrow, verify its props, events, and accessibility behavior against upstream Astryx, and revisit those checks when upgrading Astryx.
+
+## 2. Render mobile hosts directly
+
+The plugin must not build or maintain a DOM tree. Use native layout events for measurements, native refs for scrolling and focus, and React state or context for interactions between controls. Upstream refs that expect an HTMLElement stay unattached. Code that needs selectors or browser observers belongs in the web implementation.
+
+Sheets and dialogs use React Native Modal because mobile owns their presentation and back-button handling. Toasts use the native toast provider and screen reader announcements use AccessibilityInfo. The upstream callers still own their open state and content.

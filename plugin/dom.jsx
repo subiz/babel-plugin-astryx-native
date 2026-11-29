@@ -1,0 +1,358 @@
+import React, {createContext, useContext, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import {I18nManager, Image, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View} from 'react-native';
+import {cssLength} from './length.mjs';
+import * as SVG from 'react-native-svg';
+import {Theme, Typography, HtmlHostContext, useStyles, fontStyle, textChildren, valueOf} from './runtime';
+import {matchesNativeMedia} from './media';
+export {nativeWindow} from './media';
+
+const TableTracks = createContext(null);
+const ColumnIndex = createContext(0);
+const rootStyle = {};
+const ParentStyle = createContext(rootStyle);
+const DelegatedControl = createContext(null);
+const HorizontalScroll = createContext(null);
+
+const Viewport = createContext(null);
+const InText = createContext(false);
+const svg = {svg: SVG.Svg, path: SVG.Path, circle: SVG.Circle, rect: SVG.Rect, line: SVG.Line,
+  polyline: SVG.Polyline, polygon: SVG.Polygon, g: SVG.G, defs: SVG.Defs, clipPath: SVG.ClipPath,
+  linearGradient: SVG.LinearGradient, stop: SVG.Stop, text: SVG.Text, tspan: SVG.TSpan};
+const inline = new Set(['span', 'p', 'label', 'a', 'small', 'b', 'strong', 'em', 'time', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
+const logical = {inlineSize: 'width', blockSize: 'height', minInlineSize: 'minWidth', maxInlineSize: 'maxWidth',
+  minBlockSize: 'minHeight', maxBlockSize: 'maxHeight', insetInlineStart: I18nManager.isRTL ? 'right' : 'left', insetInlineEnd: I18nManager.isRTL ? 'left' : 'right',
+  insetBlockStart: 'top', insetBlockEnd: 'bottom', marginInline: 'marginHorizontal', marginBlock: 'marginVertical',
+  borderBlockStartWidth: 'borderTopWidth', borderBlockStartColor: 'borderTopColor',
+  borderBlockEndWidth: 'borderBottomWidth', borderBlockEndColor: 'borderBottomColor'};
+
+function nativeStyle(source, parentStyle) {
+  const result = {};
+  for (const [key, raw] of Object.entries(source ?? {})) {
+    let value = raw;
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      value = raw.default;
+      for (const [condition, alternate] of Object.entries(raw)) {
+        if (condition.startsWith('@media') && matchesNativeMedia(condition)) value = alternate;
+      }
+    }
+    if (value === 'inherit') value = parentStyle[key];
+    if (value != null) result[logical[key] ?? key] = value;
+  }
+  return result;
+}
+
+function sanitize(box, text) {
+  for (const [key, value] of Object.entries(box)) {
+    if (typeof value !== 'string') continue;
+    if (/^(width|height|minWidth|maxWidth|minHeight|maxHeight|flexBasis|padding.*|margin.*|top|bottom|left|right|gap|rowGap|columnGap)$/.test(key)
+      && !/^(?:auto|-?[\d.]+%)$/.test(value)) delete box[key];
+    if (/^(?:flex|flexGrow|flexShrink|borderRadius|border.*Width|opacity|zIndex)$/.test(key)) {
+      if (Number.isFinite(Number(value))) box[key] = Number(value);
+      else delete box[key];
+    }
+    if (key.endsWith('Color') && !/^(?:#|rgb|hsl|transparent$|black$|white$)/i.test(value)) delete box[key];
+    if (key === 'transform') delete box[key];
+  }
+  if (box.position === 'fixed') box.position = 'absolute';
+  if (!['absolute', 'relative', 'static'].includes(box.position)) delete box.position;
+  if (box.display === 'flex' || box.display === 'inline-flex') box.flexDirection ??= 'row';
+  if (box.display !== 'none' && box.display !== 'contents') delete box.display;
+  if (typeof text.lineHeight !== 'number' || !Number.isFinite(text.lineHeight)) delete text.lineHeight;
+  if (typeof text.fontSize !== 'number') delete text.fontSize;
+  if (typeof text.letterSpacing === 'string') {
+    const em = /^(-?[\d.]+)em$/.exec(text.letterSpacing);
+    if (em) text.letterSpacing = Number(em[1]) * (text.fontSize ?? 16);
+    else delete text.letterSpacing;
+  }
+  if (text.fontWeight != null) text.fontWeight = String(text.fontWeight);
+}
+
+export function createHostElement(type, props, ...children) {
+  return typeof type === 'string' ? React.createElement(Host, {...props, elementType: type}, ...children)
+    : React.createElement(type, props, ...children);
+}
+
+export function Host({elementType, ...props}) {
+  return typeof elementType === 'string' ? <Element {...props} tag={elementType}/>
+    : React.createElement(elementType, props);
+}
+
+export function flushSync(fn) { return fn(); }
+export function createPortal(children, container, key) {
+  return <React.Fragment key={key}>{children}</React.Fragment>;
+}
+
+// HTML refs inside upstream components install browser-only listeners and observers.
+// Native consumers can request the underlying platform view through nativeRef.
+export function SourceHost({elementType, ref, ...props}) {
+  return typeof elementType === 'string' ? <Element {...props} tag={elementType}/>
+    : React.createElement(elementType, {...props, ref});
+}
+export function createSourceElement(type, props, ...children) {
+  return typeof type === 'string' ? React.createElement(SourceHost, {...props, elementType: type}, ...children)
+    : React.createElement(type, props, ...children);
+}
+
+function indexedCells(children) {
+  let index = 0;
+  function cells(items) {
+    return React.Children.map(items, child => {
+      if (child?.type === React.Fragment) return cells(child.props.children);
+      if (!React.isValidElement(child)) return child;
+      if (child.type?.Provider === child.type) return React.cloneElement(child, {}, cells(child.props.children));
+      const start = index;
+      index += Math.max(1, Number(child.props.colSpan) || 1);
+      return <ColumnIndex.Provider value={start}>{child}</ColumnIndex.Provider>;
+    });
+  }
+  return cells(children);
+}
+
+function ViewportRoot({props}) {
+  const viewport = useWindowDimensions();
+  return <Viewport.Provider value={viewport}><NativeElement {...props} viewport={viewport}/></Viewport.Provider>;
+}
+
+function Element(props) {
+  const viewport = useContext(Viewport);
+  return viewport ? <NativeElement {...props} viewport={viewport}/> : <ViewportRoot props={props}/>;
+}
+
+function TableColumns({children}) {
+  const [columns, setColumns] = useState([]);
+  const tracks = useMemo(() => ({columns, setColumns}), [columns]);
+  return <TableTracks.Provider value={tracks}>{children}</TableTracks.Provider>;
+}
+
+function ChoiceContainer({children, onPress, ...native}) {
+  const [control, setControl] = useState(null);
+  return <Pressable {...native} disabled={native.disabled || control?.disabled}
+    accessibilityRole={control?.role ?? native.accessibilityRole}
+    accessibilityState={control ? {disabled: native.disabled || control.disabled, checked: control.checked} : native.accessibilityState}
+    onPress={control ? event => onPress(event, control.press) : onPress}>
+    <DelegatedControl.Provider value={setControl}>{children}</DelegatedControl.Provider>
+  </Pressable>;
+}
+
+function ChoiceInput({role, checked, disabled, activate, ...native}) {
+  const publishControl = useContext(DelegatedControl);
+  const action = useRef(activate);
+  useLayoutEffect(() => { action.current = activate; });
+  useLayoutEffect(() => {
+    if (!publishControl) return;
+    publishControl({role, checked, disabled, press: event => action.current(event)});
+    return () => publishControl(null);
+  }, [publishControl, role, checked, disabled]);
+  return <Pressable {...native} disabled={disabled} accessible={publishControl ? false : undefined}/>;
+}
+
+function TabPressable({selected, onLayout, ...native}) {
+  const reveal = useContext(HorizontalScroll);
+  const frame = useRef(null);
+  useLayoutEffect(() => {
+    if (selected && frame.current) reveal?.(frame.current);
+  }, [selected, reveal]);
+  return <Pressable {...native} onLayout={event => {
+    onLayout?.(event);
+    frame.current = event.nativeEvent.layout;
+    if (selected) reveal?.(frame.current);
+  }}/>;
+}
+
+function HorizontalScroller({ref, onLayout, children, ...props}) {
+  const scrollRef = useRef(null);
+  const offset = useRef(0);
+  const [visibleWidth, setVisibleWidth] = useState(0);
+  React.useImperativeHandle(ref, () => scrollRef.current);
+  const reveal = React.useCallback(({x, width}) => {
+    if (!visibleWidth) return;
+    const start = offset.current;
+    const next = x < start ? x : Math.max(start, x + width - visibleWidth);
+    if (next !== start) scrollRef.current?.scrollTo({x: next, animated: false});
+  }, [visibleWidth]);
+  return <ScrollView {...props} horizontal ref={scrollRef} onLayout={event => {
+    onLayout?.(event);
+    setVisibleWidth(event.nativeEvent.layout.width);
+  }} onScroll={event => { offset.current = event.nativeEvent.contentOffset.x; }} scrollEventThrottle={16}>
+    <HorizontalScroll.Provider value={reveal}>{children}</HorizontalScroll.Provider>
+  </ScrollView>;
+}
+
+function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ...props}) {
+  const insideText = useContext(InText);
+  const parentStyle = useContext(ParentStyle);
+  const flat = nativeStyle(style, parentStyle);
+  if (flat.insetInline != null) { flat.left ??= flat.insetInline; flat.right ??= flat.insetInline; }
+  if (flat.insetBlock != null) { flat.top ??= flat.insetBlock; flat.bottom ??= flat.insetBlock; }
+  if (flat.inset != null) {
+    for (const edge of ['top', 'right', 'bottom', 'left']) flat[edge] ??= flat.inset;
+  }
+  if (flat.flexDirection == null && ['flex','inline-flex'].includes(flat.display)) flat.flexDirection = 'row';
+  const {theme, text, box, expansion} = useStyles(flat, children, parentStyle);
+  const isFlexContainer = box.display === 'flex' || box.display === 'inline-flex';
+  const units = {rem: 16, em: text.fontSize ?? 16, lh: text.lineHeight || 20,
+    cqi: viewport.width / 100, vi: viewport.width / 100, vw: viewport.width / 100,
+    vh: viewport.height / 100, dvh: viewport.height / 100};
+  for (const [key, value] of Object.entries(flat)) {
+    if (/^(?:width|height|minWidth|maxWidth|minHeight|maxHeight|borderRadius|gap|top|bottom|left|right|margin.*|padding.*)$/.test(key)
+        && typeof value === 'string' && /^(min|max|clamp|calc)\(/.test(value)) {
+      const size = cssLength(value, theme.tokens, units);
+      if (size != null) box[key] = size;
+    }
+  }
+  if (expansion.width && box.width === '100%' && expansion.width === -(box.marginInlineStart + box.marginInlineEnd)) {
+    delete box.width;
+    box.alignSelf = 'stretch';
+  }
+  if (flat.display === 'inline-flex' && typeof box.height === 'number' && typeof box.paddingBlock === 'number'
+      && typeof text.lineHeight === 'number' && flat.alignItems === 'center') {
+    box.paddingBlock = Math.min(box.paddingBlock, Math.max(0, (box.height - text.lineHeight) / 2));
+  }
+  if (typeof text.fontSize === 'string') text.fontSize = cssLength(text.fontSize, theme.tokens, units);
+  sanitize(box, text);
+  // A block in normal flow fills the available width before auto margins
+  // center it within a wider parent. Yoga otherwise shrink-wraps the block.
+  if (tag === 'div' && box.marginHorizontal === 'auto' && (box.width == null || box.width === 'auto')
+      && box.position !== 'absolute' && !['inline-flex', 'inline-block'].includes(flat.display)
+      && !['flex', 'inline-flex', 'grid', 'inline-grid'].includes(parentStyle.display)) box.width = '100%';
+  // Percentage heights in a normal-flow, auto-height parent use the content's
+  // intrinsic height. Yoga otherwise resolves them against a higher ancestor.
+  if (box.height === '100%' && parentStyle !== rootStyle && !parentStyle.height && !parentStyle.flex && !parentStyle.flexGrow &&
+      parentStyle.position !== 'absolute') {
+    delete box.height;
+    delete flat.height;
+  }
+  if (flat.borderRadius === '50%' || flat.borderRadius === '100%') box.borderRadius = 9999;
+  const rotation = typeof flat.transform === 'string' && /^rotate\((-?[\d.]+deg)\)$/.exec(flat.transform);
+  if (rotation) box.transform = [{rotate: rotation[1]}];
+  if (parentStyle.display === 'inline-flex' && !parentStyle.width && box.flexGrow === 1) box.flexGrow = 0;
+  if (tag === 'span' && parentStyle.flexDirection === 'row' && box.flexGrow > 0) box.flexShrink ??= 1;
+  if (flat.display === 'inline-flex' && parentStyle.flexDirection === 'row' && !box.width && box.maxWidth === '100%') delete box.maxWidth;
+
+  const table = useContext(TableTracks);
+  const columnIndex = useContext(ColumnIndex);
+  if (tag === 'tr') { box.flexDirection = 'row'; box.alignItems = 'stretch'; }
+  if (tag === 'td' || tag === 'th') {
+    delete box.maxWidth;
+    if (tag === 'td' && table?.columns[columnIndex] != null) {
+      const span = Math.max(1, Number(props.colSpan) || 1);
+      box.width = table.columns.slice(columnIndex, columnIndex + span).reduce((sum, width) => sum + width, 0);
+    }
+    if (typeof box.width !== 'number') { delete box.width; box.flexGrow = 1; box.flexBasis = 0; }
+    box.justifyContent = 'center';
+  }
+
+  const native = {nativeID: props.id, accessibilityLabel: props['aria-label'], ref: nativeRef,
+    onLayout: props.onLayout};
+  if (tag === 'th' && table) {
+    native.onLayout = event => {
+      props.onLayout?.(event);
+      const {width} = event.nativeEvent.layout;
+      table.setColumns(old => {
+        if (old[columnIndex] === width) return old;
+        const next = old.slice();
+        next[columnIndex] = width;
+        return next;
+      });
+    };
+  }
+  const size = fontStyle(text, theme.fonts);
+  const textStyle = {includeFontPadding: false, ...size};
+  const isButton = tag === 'button' || (tag === 'input' && ['checkbox', 'radio'].includes(props.type));
+  const isChoiceInput = tag === 'input' && isButton;
+  const disabled = !!props.disabled || props['aria-disabled'] === true || props['aria-disabled'] === 'true';
+  function changeChoice(event) {
+    if (disabled || props.readOnly) return;
+    const checked = props.type === 'radio' || !props.checked;
+    const target = {checked, value: props.value};
+    if (checked !== !!props.checked) props.onChange?.({...event, target, currentTarget: target});
+    props.onClick?.(event);
+  }
+  const press = (event, activate = isChoiceInput ? changeChoice : props.onClick) => {
+    event.stopPropagation();
+    if (disabled) return;
+    // Pressability already chose the innermost control, including a tap on its label.
+    const target = event.currentTarget;
+    const click = {type: 'click', button: 0, target, currentTarget: target, nativeEvent: event.nativeEvent,
+      get defaultPrevented() { return event.defaultPrevented; },
+      preventDefault() { event.preventDefault(); }, stopPropagation() { event.stopPropagation(); }};
+    activate?.(click);
+  };
+  const selected = props['aria-current'] === 'true' || props['aria-current'] === true || props['aria-selected'] === true;
+  let view;
+  if (props.role === 'tooltip' || flat.visibility === 'hidden' || flat.clip === 'rect(0, 0, 0, 0)' || flat.display === 'none') {
+    view = null;
+  } else if (svg[tag]) {
+    const Component = svg[tag];
+    const svgProps = {...props};
+    for (const key of ['width', 'height']) {
+      if (typeof svgProps[key] === 'string' && svgProps[key].endsWith('em')) {
+        svgProps[key] = cssLength(svgProps[key], theme.tokens, {...units, em: text.fontSize ?? 16});
+      }
+    }
+    for (const key of ['stroke', 'fill', 'fontSize']) {
+      if (svgProps[key] != null) svgProps[key] = valueOf(svgProps[key], theme.tokens);
+    }
+    const shapes = tag === 'linearGradient' ? React.Children.map(children, stop =>
+      React.isValidElement(stop) ? React.cloneElement(stop, {stopColor: valueOf(stop.props.stopColor, theme.tokens)}) : stop) : children;
+    view = <Component {...svgProps} width={box.width ?? svgProps.width} height={box.height ?? svgProps.height}
+      color={text.color} style={box}>{shapes}</Component>;
+  } else if (['colgroup','col','title','desc','style','script'].includes(tag) || props.hidden) {
+    view = null;
+  } else if (tag === 'dialog' && !props.open) {
+    view = null;
+  } else if (tag === 'img') {
+    view = <Image {...native} accessibilityLabel={props.alt} source={{uri: props.src}} style={box}/>;
+  } else if ((tag === 'input' || tag === 'textarea') && !isButton) {
+    if (tag === 'textarea' && props.rows && !box.height) box.minHeight = Math.max(box.minHeight || 0, props.rows * (text.lineHeight || 20));
+    view = <TextInput {...native} textAlignVertical={tag === 'textarea' ? 'top' : 'center'} style={[box,textStyle]} multiline={tag === 'textarea'} value={props.value}
+      placeholder={props.placeholder}
+      secureTextEntry={props.type === 'password'} keyboardType={props.type === 'email' ? 'email-address' : 'default'}
+      editable={!disabled && !props.readOnly} onChangeText={value => {
+        const target = {value};
+        const event = {target, currentTarget: target};
+        props.onChange?.(event);
+        props.onInput?.(event);
+      }}/>;
+  } else if (isButton || props.onClick) {
+    const tab = props['data-tab-value'] != null;
+    const role = isChoiceInput ? props.type : props.role === 'checkbox' ? 'checkbox' : tab ? 'tab' : 'button';
+    const controlProps = {...native, disabled, onPress: press, style: box, accessibilityRole: role,
+      accessibilityState: {disabled, selected: tab ? selected : undefined, checked: props.checked ?? props['aria-checked']},
+      children: textChildren(tag === 'tr' ? indexedCells(children) : children)};
+    if (isChoiceInput) view = <ChoiceInput {...controlProps} role={role} checked={!!props.checked} activate={changeChoice}/>;
+    else if (props['data-pressable-container'] === 'true') view = <ChoiceContainer {...controlProps}/>;
+    else if (tab) view = <TabPressable {...controlProps} selected={selected}/>;
+    else view = <Pressable {...controlProps}/>;
+  } else if (inline.has(tag) && flat.display !== 'contents' && children != null && (insideText || !isFlexContainer
+      && !(tag === 'span' && box.flexGrow && ['flex','inline-flex'].includes(parentStyle.display)))) {
+    view = <Text {...native} style={[box,textStyle]} numberOfLines={flat.textOverflow === 'ellipsis' ? 1 : undefined}>
+      <InText.Provider value>{children}</InText.Provider></Text>;
+  } else {
+
+    if (tag === 'table') box.alignSelf = 'stretch';
+    let body = textChildren(tag === 'tr' ? indexedCells(children) : children);
+    if (tag === 'table') body = <TableColumns>{body}</TableColumns>;
+    const scrollable = value => value === 'auto' || value === 'scroll';
+    const vertical = scrollable(flat.overflowY ?? flat.overflow);
+    const horizontal = !vertical && scrollable(flat.overflowX ?? flat.overflow);
+    if (horizontal || vertical) {
+      delete box.overflow;
+      const contentStyle = {flexGrow: 1};
+      for (const key of Object.keys(box)) {
+        if (/^(?:padding|gap$|rowGap$|columnGap$|alignItems$|justifyContent$|flexDirection$)/.test(key)) {
+          contentStyle[key] = box[key];
+          delete box[key];
+        }
+      }
+      const Scroller = horizontal ? HorizontalScroller : ScrollView;
+      view = <Scroller {...native} keyboardShouldPersistTaps="handled"
+        showsHorizontalScrollIndicator={flat.scrollbarWidth !== 'none'}
+        showsVerticalScrollIndicator={flat.scrollbarWidth !== 'none'}
+        style={box} contentContainerStyle={{flexGrow: 1}}>
+        <View style={contentStyle}>{body}</View>
+      </Scroller>;
+    } else view = <View {...native} style={box}>{body}</View>;
+  }
+  return <ParentStyle.Provider value={flat}><HtmlHostContext.Provider value={SourceHost}><Theme.Provider value={theme}><Typography.Provider value={text}>{view}</Typography.Provider></Theme.Provider></HtmlHostContext.Provider></ParentStyle.Provider>;
+}

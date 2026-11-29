@@ -1,0 +1,5 @@
+@font-face {font-family:Figtree; font-weight:400; src:url('@expo-google-fonts/figtree/400Regular/Figtree_400Regular.ttf')}
+@font-face {font-family:Figtree; font-weight:500; src:url('@expo-google-fonts/figtree/500Medium/Figtree_500Medium.ttf')}
+@font-face {font-family:Figtree; font-weight:600; src:url('@expo-google-fonts/figtree/600SemiBold/Figtree_600SemiBold.ttf')}
+
+body { background-color: #f1f1f1; }

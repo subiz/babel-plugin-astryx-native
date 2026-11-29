@@ -1,0 +1,33 @@
+{
+  "name": "@subiz/babel-plugin-astryx-native",
+  "version": "0.1.0",
+  "main": "./index.cjs",
+  "exports": {
+    ".": "./index.cjs",
+    "./runtime": "./runtime.jsx",
+    "./fields": "./fields.jsx",
+    "./layout": "./layout.jsx",
+    "./dom": "./dom.jsx",
+    "./surfaces": "./surfaces.jsx"
+  },
+  "files": [
+    "index.cjs",
+    "source.cjs",
+    "runtime.jsx",
+    "form.mjs",
+    "neutral.json",
+    "fields.jsx",
+    "layout.jsx",
+    "dom.jsx",
+    "length.mjs",
+    "media.js",
+    "surfaces.jsx"
+  ],
+  "peerDependencies": {
+    "@babel/core": "^7.0.0",
+    "@react-native-community/datetimepicker": "^9.2.1",
+    "react": ">=19",
+    "react-native": ">=0.83 <1",
+    "react-native-svg": ">=15 <16"
+  }
+}
