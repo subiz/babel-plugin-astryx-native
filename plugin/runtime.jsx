@@ -1,5 +1,5 @@
 import React, {Children, createContext, useContext, useImperativeHandle, useLayoutEffect, useRef, useState} from 'react';
-import {I18nManager, Pressable, ScrollView, StyleSheet, Text, TextInput as NativeTextInput, View, useColorScheme} from 'react-native';
+import {ActivityIndicator, I18nManager, Pressable, ScrollView, StyleSheet, Text, TextInput as NativeTextInput, View, useColorScheme} from 'react-native';
 import NativeSvg, {Circle, Path} from 'react-native-svg';
 import neutral from './neutral.json';
 import {cssLength} from './length.mjs';
@@ -317,6 +317,16 @@ const palette = {
   destructive: ['--color-error-muted', '--color-on-error-muted'],
   ghost: [null, '--color-text-primary'],
 };
+
+export function NativeSpinner({frameSize}) {
+  const {tokens} = useTheme();
+  const {color: inheritedColor} = useContext(Typography);
+  const shadeColor = valueOf(tokens['--spinner-color'], tokens);
+  const color = shadeColor === 'currentColor' ? inheritedColor : shadeColor;
+  const size = valueOf(tokens['--_spinner-box-size'], tokens);
+  return <ActivityIndicator accessible={false} size={typeof size === 'number' ? size : frameSize}
+    color={color ?? valueOf(tokens['--color-accent'], tokens)}/>;
+}
 
 function LoadingRing({color}) {
   return <NativeSvg width={14} height={14} viewBox="0 0 14 14">

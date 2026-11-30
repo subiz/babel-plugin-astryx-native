@@ -1,4 +1,6 @@
-const {adaptNativeSurface, packageSource, sourceComponents, sourceEntry, singleReexport} = require('./source.cjs');
+const {adaptNativeButtonLoading, adaptNativeSpinner, adaptNativeSurface, packageSource,
+  sourceComponents, sourceEntry, singleReexport} = require('./source.cjs');
+const {addNativeIconResolver} = require('./icons.cjs');
 const runtime = '@subiz/babel-plugin-astryx-native/runtime';
 const tags = {
   form: 'NativeForm', div: 'Div', section: 'Div', main: 'Div', header: 'Div', span: 'Inline',
@@ -27,7 +29,8 @@ module.exports = function astryxNative(babel) {
       Program: {
         enter(program, state) {
           const imports = program.get('body').filter(path => path.isImportDeclaration());
-          const relevant = imports.some(({node}) => /^(?:@astryxdesign\/core(?:\/|$)|@stylexjs\/stylex$)/.test(node.source.value));
+          const relevant = imports.some(({node}) => /^@astryxdesign\/core(?:\/|$)/.test(node.source.value) ||
+            (!state.opts.compilePackageSource && node.source.value === '@stylexjs/stylex'));
           if (!relevant && !state.opts.transformJSX) return;
           const dom = state.opts.compilePackageSource || state.opts.domHosts;
           const sourceHosts = state.opts.astryxSource || state.opts.domHosts;
@@ -45,6 +48,9 @@ module.exports = function astryxNative(babel) {
             console.warn('[astryx-native] ' + state.filename + ':' + (path.node.loc?.start.line ?? '?') + ' — ' + feature);
           };
           if (dom && state.opts.astryxSource) {
+            addNativeIconResolver(program, state.filename, t);
+            adaptNativeButtonLoading(program, state.filename, t);
+            adaptNativeSpinner(program, state.filename, t, runtime);
             for (const path of program.get('body')) {
               if (!path.isImportDeclaration() && !path.isExportNamedDeclaration()) continue;
               adaptNativeSurface(path, state.filename, t);

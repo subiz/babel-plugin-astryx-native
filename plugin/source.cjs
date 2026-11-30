@@ -86,4 +86,44 @@ function adaptNativeSurface(statement, filename, t) {
   }
 }
 
-module.exports = {adaptNativeSurface, packageSource, sourceComponents, sourceEntry, singleReexport};
+function adaptNativeButtonLoading(program, filename, t) {
+  if (!/[/\\]@astryxdesign[/\\]core[/\\]src[/\\]Button[/\\]Button\.tsx$/.test(filename)) return;
+  const styles = program.scope.getBinding('loadingStyles')?.path.get('init.arguments.0');
+  if (!styles?.isObjectExpression()) {
+    throw program.buildCodeFrameError('Update the Astryx Native Button loading transform for this version of Astryx.');
+  }
+  for (const name of ['hiddenContent', 'hiddenContentDelayed']) {
+    const rule = styles.get('properties').find(property => property.isObjectProperty() &&
+      property.get('key').isIdentifier({name}))?.get('value');
+    if (!rule?.isObjectExpression()) {
+      throw program.buildCodeFrameError('Cannot translate the Astryx Button loading style ' + name);
+    }
+    // Hide the in-flow content as a group so the overlay keeps the same frame.
+    rule.unshiftContainer('properties', t.objectProperty(t.identifier('opacity'), t.numericLiteral(0)));
+  }
+}
+
+function adaptNativeSpinner(program, filename, t, runtime) {
+  if (!/[/\\]@astryxdesign[/\\]core[/\\]src[/\\]Spinner[/\\]Spinner\.tsx$/.test(filename)) return;
+  const nativeSpinner = program.scope.generateUidIdentifier('NativeSpinner');
+  let replaced = false;
+  program.traverse({
+    ConditionalExpression(expression) {
+      if (!expression.get('test').isIdentifier({name: 'ThemeSpinner'}) ||
+          !expression.get('alternate').isJSXFragment()) return;
+      expression.get('alternate').replaceWith(t.jsxElement(
+        t.jsxOpeningElement(t.jsxIdentifier(nativeSpinner.name), [
+          t.jsxAttribute(t.jsxIdentifier('frameSize'), t.jsxExpressionContainer(t.identifier('frameSize'))),
+        ], true), null, [],
+      ));
+      replaced = true;
+    },
+  });
+  if (!replaced) throw program.buildCodeFrameError('Update the Astryx Native spinner transform for this version of Astryx.');
+  program.unshiftContainer('body', t.importDeclaration(
+    [t.importSpecifier(nativeSpinner, t.identifier('NativeSpinner'))], t.stringLiteral(runtime),
+  ));
+}
+
+module.exports = {adaptNativeButtonLoading, adaptNativeSpinner, adaptNativeSurface, packageSource,
+  sourceComponents, sourceEntry, singleReexport};

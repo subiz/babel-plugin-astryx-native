@@ -14,4 +14,6 @@ A component-specific native implementation is a rare exception. For example, the
 
 The plugin must not build or maintain a DOM tree. Use native layout events for measurements, native refs for scrolling and focus, and React state or context for interactions between controls. Upstream refs that expect an HTMLElement stay unattached. Code that needs selectors or browser observers belongs in the web implementation.
 
+The native runtime owns rendering that requires a native component or library. Shared icon glyphs use Tabler Native and the default spinner uses React Native's ActivityIndicator. The plugin and runtime do not depend on React Strict DOM or a consuming app's components.
+
 Sheets and dialogs use React Native Modal because mobile owns their presentation and back-button handling. Toasts use the native toast provider and screen reader announcements use AccessibilityInfo. The upstream callers still own their open state and content.

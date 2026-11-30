@@ -244,6 +244,10 @@ function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ..
 
   const native = {nativeID: props.id, accessibilityLabel: props['aria-label'], ref: nativeRef,
     onLayout: props.onLayout};
+  if (props.role === 'img' && props['aria-label']) {
+    native.accessible = props['aria-hidden'] !== true && props['aria-hidden'] !== 'true';
+    native.accessibilityRole = 'image';
+  }
   if (tag === 'th' && table) {
     native.onLayout = event => {
       props.onLayout?.(event);

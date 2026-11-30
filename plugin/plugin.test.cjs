@@ -192,6 +192,136 @@ test('the source demo forbids component replacements in both mobile builds', () 
   }
 });
 
+test('Astryx Button hides the loading content as a group on native', () => {
+  const path = require('node:path');
+  const {packageSource} = require('./source.cjs');
+  const demo = path.resolve('demo/SourceDemo.jsx');
+  const filename = path.resolve(path.dirname(demo), path.dirname(packageSource('./Button', demo)), 'Button.tsx');
+  for (const platform of ['android', 'ios', 'web']) {
+    const {code} = transformFileSync(filename, {caller: {name: 'metro', platform}});
+    for (const rule of ['hiddenContent', 'hiddenContentDelayed']) {
+      const opacity = new RegExp('\\b' + rule + ':\\s*\\{[^}]*opacity:\\s*0');
+      if (platform === 'web') assert.doesNotMatch(code, opacity);
+      else assert.match(code, opacity);
+    }
+  }
+});
+
+test('Astryx Spinner keeps its themed indicator and uses ActivityIndicator by default on native', () => {
+  const path = require('node:path');
+  const {compileFunction} = require('node:vm');
+  const React = require('react');
+  const {renderToStaticMarkup} = require('react-dom/server');
+  const {packageSource} = require('./source.cjs');
+  const demo = path.resolve('demo/SourceDemo.jsx');
+  const filename = path.resolve(path.dirname(demo), path.dirname(packageSource('./Spinner', demo)), 'Spinner.tsx');
+  for (const platform of ['android', 'ios', 'web']) {
+    const {code} = transformFileSync(filename, {caller: {name: 'metro', platform}});
+    assert.match(code, /ThemeSpinner/);
+    if (platform === 'web') {
+      assert.doesNotMatch(code, /NativeSpinner/);
+      assert.match(code, /["']circle["']/);
+    } else {
+      assert.match(code, /NativeSpinner/);
+      assert.doesNotMatch(code, /["']circle["']/);
+    }
+  }
+
+  const indicators = [];
+  const native = {
+    useColorScheme: () => 'light',
+    ActivityIndicator: props => { indicators.push(props); return null; },
+  };
+  const {code} = transformFileSync('plugin/runtime.jsx', {caller: {name: 'metro', platform: 'android'}});
+  const runtime = {};
+  compileFunction(code, ['exports', 'require'])(runtime, id => {
+    if (id === 'react-native') return native;
+    if (id === 'react-native-svg') return {};
+    return require(id);
+  });
+  const {Theme, Typography, NativeSpinner} = runtime;
+  const render = tokens => renderToStaticMarkup(React.createElement(
+    Theme.Provider, {value: {tokens}},
+    React.createElement(Typography.Provider, {value: {color: '#ffffff'}},
+      React.createElement(NativeSpinner, {frameSize: 14}),
+    ),
+  ));
+  render({'--spinner-color': 'currentColor'});
+  render({
+    '--spinner-color': 'var(--color-text-secondary)',
+    '--color-text-secondary': '#555555',
+    '--_spinner-box-size': 'calc(18px + 3px * 2)',
+  });
+  assert.deepEqual(indicators, [
+    {accessible: false, color: '#ffffff', size: 14},
+    {accessible: false, color: '#555555', size: 24},
+  ]);
+});
+
+test('named native icons use the plugin Tabler catalog before falling back to Astryx defaults', () => {
+  const path = require('node:path');
+  const {compileFunction} = require('node:vm');
+  const React = require('react');
+  const {renderToStaticMarkup} = require('react-dom/server');
+  const {packageSource} = require('./source.cjs');
+  const demo = path.resolve('demo/SourceDemo.jsx');
+  const filename = path.resolve(path.dirname(demo), path.dirname(packageSource('./Icon', demo)), 'globalIconRegistry.tsx');
+  const Typography = React.createContext({});
+  const bridge = {};
+  const tabler = '@tabler/icons-react-native/';
+  const runtime = transformFileSync('plugin/icons.jsx', {caller: {name: 'metro', platform: 'android'}}).code;
+  compileFunction(runtime, ['exports', 'require'])(bridge, id => {
+    if (id === './runtime') return {Typography};
+    if (id.startsWith(tabler)) {
+      return ({color, size}) => React.createElement('svg', {'data-glyph': id.slice(tabler.length), color, width: size});
+    }
+    return require(id);
+  });
+  const render = node => renderToStaticMarkup(React.createElement(
+    Typography.Provider, {value: {color: '#123456', fontSize: 20}}, node,
+  ));
+  const mocks = {
+    '@subiz/babel-plugin-astryx-native/icons': bridge,
+    './defaultIcons': {defaultIcons: {close: 'default close', search: 'default search'}},
+    '../theme/themeRegistry': {},
+    '../utils/devWarning': {warnOnce() {}},
+    '../utils/sharedForReact': {sharedForReact: (_, _version, create) => create()},
+  };
+
+  for (const platform of ['android', 'ios', 'web']) {
+    const mobile = platform !== 'web';
+    const {code} = transformFileSync(filename, {
+      configFile: false, babelrc: false, presets: ['babel-preset-expo'],
+      caller: {name: 'metro', platform},
+      plugins: mobile ? [[require('./index.cjs'), {astryxSource: true, domHosts: true, transformJSX: true}]] : [],
+    });
+    const loaded = {};
+    compileFunction(code, ['exports', 'require'])(loaded, id => mocks[id] ?? require(id));
+    const getIcon = loaded.getIcon;
+    assert.equal(getIcon('close'), 'default close');
+    assert.equal(getIcon('missing'), undefined);
+    assert.equal(getIcon('mail', {icons: {mail: 'theme mail'}}), 'theme mail');
+
+    if (mobile) {
+      const mail = render(getIcon('mail'));
+      assert.match(mail, /data-glyph="IconMail"/);
+      assert.match(mail, /color="#123456"/);
+      assert.match(mail, /width="20"/);
+      for (const [name, glyph] of Object.entries({
+        circleCheck: 'IconCircleCheck', 'circle-alert': 'IconAlertCircle', fileTypePDF: 'IconFileTypePdf',
+        layout2: 'IconLayout2', search: 'IconSearch', phoneCall: 'IconPhoneCall', knowledgeWebsite: 'IconWorld',
+      })) {
+        assert.match(render(getIcon(name)), new RegExp('data-glyph="' + glyph + '"'));
+      }
+      loaded.registerIcons({mail: 'app-wide mail'});
+      assert.equal(getIcon('mail'), 'app-wide mail');
+    } else {
+      assert.equal(getIcon('mail'), undefined);
+      assert.equal(getIcon('search'), 'default search');
+    }
+  }
+});
+
 test('Divider uses the installed source in strict and preview builds', () => {
   const path = require('node:path');
   const {sourceEntry} = require('./source.cjs');
