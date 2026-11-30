@@ -7,14 +7,11 @@
     "./runtime": "./runtime.jsx",
     "./fields": "./fields.jsx",
     "./layout": "./layout.jsx",
-    "./icons": "./icons.jsx",
     "./dom": "./dom.jsx",
     "./surfaces": "./surfaces.jsx"
   },
   "files": [
     "index.cjs",
-    "icons.cjs",
-    "icons.jsx",
     "source.cjs",
     "runtime.jsx",
     "form.mjs",
@@ -26,9 +23,6 @@
     "media.js",
     "surfaces.jsx"
   ],
-  "dependencies": {
-    "@tabler/icons-react-native": "3.53.0"
-  },
   "peerDependencies": {
     "@babel/core": "^7.0.0",
     "@react-native-community/datetimepicker": "^9.2.1",

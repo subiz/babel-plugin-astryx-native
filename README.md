@@ -47,7 +47,7 @@ module.exports = api => {
 
 Set the first rule’s `test` to the directory containing your shared screens and their child components. It resolves Astryx imports to package source and translates JSX in standalone files such as SVG icons. The second rule translates the host elements inside Astryx itself. The third resolves Astryx imports in the plugin’s field and layout helpers.
 
-On native, Astryx checks its theme and registered icons first, then tries the original name and its kebab-case form in the plugin's Tabler catalog. It uses its built-in glyph when the catalog has no match. The default Spinner artwork uses React Native's ActivityIndicator with the size and color resolved by Astryx.
+The default Spinner artwork on native uses React Native's ActivityIndicator with the size and color resolved by Astryx.
 
 ## Render a shared screen
 

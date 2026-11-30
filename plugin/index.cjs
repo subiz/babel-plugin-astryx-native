@@ -1,6 +1,5 @@
 const {adaptNativeButtonLoading, adaptNativeSpinner, adaptNativeSurface, packageSource,
   sourceComponents, sourceEntry, singleReexport} = require('./source.cjs');
-const {addNativeIconResolver} = require('./icons.cjs');
 const runtime = '@subiz/babel-plugin-astryx-native/runtime';
 const tags = {
   form: 'NativeForm', div: 'Div', section: 'Div', main: 'Div', header: 'Div', span: 'Inline',
@@ -48,7 +47,6 @@ module.exports = function astryxNative(babel) {
             console.warn('[astryx-native] ' + state.filename + ':' + (path.node.loc?.start.line ?? '?') + ' — ' + feature);
           };
           if (dom && state.opts.astryxSource) {
-            addNativeIconResolver(program, state.filename, t);
             adaptNativeButtonLoading(program, state.filename, t);
             adaptNativeSpinner(program, state.filename, t, runtime);
             for (const path of program.get('body')) {
