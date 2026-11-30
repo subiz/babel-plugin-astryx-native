@@ -1,3 +1,5 @@
+const runtime = '@subiz/babel-plugin-astryx-native/icons';
+
 function addNativeIconResolver(program, filename, t) {
   if (!/[/\\]@astryxdesign[/\\]core[/\\]src[/\\]Icon[/\\]globalIconRegistry\.tsx$/.test(filename)) return;
   const selector = program.scope.getBinding('selectIconEntry')?.path;
@@ -11,7 +13,7 @@ function addNativeIconResolver(program, filename, t) {
   const resolveIcon = program.scope.generateUidIdentifier('resolveNativeIcon');
   program.unshiftContainer('body', t.importDeclaration(
     [t.importSpecifier(resolveIcon, t.identifier('resolveNativeIcon'))],
-    t.stringLiteral('@subiz/babel-plugin-astryx-native/icons'),
+    t.stringLiteral(runtime),
   ));
   const value = entry.get('value');
   value.replaceWith(t.logicalExpression('??', t.callExpression(t.cloneNode(resolveIcon), [t.identifier('name')]), value.node));

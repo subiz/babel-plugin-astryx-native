@@ -268,13 +268,14 @@ test('named native icons use the plugin Tabler catalog before falling back to As
   const filename = path.resolve(path.dirname(demo), path.dirname(packageSource('./Icon', demo)), 'globalIconRegistry.tsx');
   const Typography = React.createContext({});
   const bridge = {};
-  const tabler = '@tabler/icons-react-native/';
+  const tabler = Object.fromEntries([
+    'IconAlertCircle', 'IconAlignLeftJustified', 'IconCircleCheck', 'IconConfetti', 'IconFileTypePdf', 'IconHeart', 'IconLayout2',
+    'IconMail', 'IconPhoneCall', 'IconRobot', 'IconRocket', 'IconSearch', 'IconWorld',
+  ].map(glyph => [glyph, ({color, size}) => React.createElement('svg', {'data-glyph': glyph, color, width: size})]));
   const runtime = transformFileSync('plugin/icons.jsx', {caller: {name: 'metro', platform: 'android'}}).code;
   compileFunction(runtime, ['exports', 'require'])(bridge, id => {
     if (id === './runtime') return {Typography};
-    if (id.startsWith(tabler)) {
-      return ({color, size}) => React.createElement('svg', {'data-glyph': id.slice(tabler.length), color, width: size});
-    }
+    if (id === '@tabler/icons-react-native') return tabler;
     return require(id);
   });
   const render = node => renderToStaticMarkup(React.createElement(
@@ -310,6 +311,8 @@ test('named native icons use the plugin Tabler catalog before falling back to As
       for (const [name, glyph] of Object.entries({
         circleCheck: 'IconCircleCheck', 'circle-alert': 'IconAlertCircle', fileTypePDF: 'IconFileTypePdf',
         layout2: 'IconLayout2', search: 'IconSearch', phoneCall: 'IconPhoneCall', knowledgeWebsite: 'IconWorld',
+        heart: 'IconHeart', rocket: 'IconRocket', confetti: 'IconConfetti', robot: 'IconRobot',
+        'align-justified': 'IconAlignLeftJustified',
       })) {
         assert.match(render(getIcon(name)), new RegExp('data-glyph="' + glyph + '"'));
       }
