@@ -1,5 +1,5 @@
 import React, {createContext, useContext, useLayoutEffect, useMemo, useRef, useState} from 'react';
-import {I18nManager, Image, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View} from 'react-native';
+import {I18nManager, Image, Platform, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View} from 'react-native';
 import {cssLength} from './length.mjs';
 import * as SVG from 'react-native-svg';
 import {Theme, Typography, HtmlHostContext, useStyles, fontStyle, textChildren, valueOf} from './runtime';
@@ -305,6 +305,11 @@ function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ..
     view = <Image {...native} accessibilityLabel={props.alt} source={{uri: props.src}} style={box}/>;
   } else if ((tag === 'input' || tag === 'textarea') && !isButton) {
     if (tag === 'textarea' && props.rows && !box.height) box.minHeight = Math.max(box.minHeight || 0, props.rows * (text.lineHeight || 20));
+    // Keep the CSS line box in Yoga and let UITextField center its own font within it.
+    if (tag === 'input' && Platform.OS === 'ios' && textStyle.lineHeight != null) {
+      if (box.height == null && box.minHeight == null) box.minHeight = textStyle.lineHeight;
+      delete textStyle.lineHeight;
+    }
     view = <TextInput {...native} textAlignVertical={tag === 'textarea' ? 'top' : 'center'} style={[box,textStyle]} multiline={tag === 'textarea'} value={props.value}
       placeholder={props.placeholder}
       secureTextEntry={props.type === 'password'} keyboardType={props.type === 'email' ? 'email-address' : 'default'}

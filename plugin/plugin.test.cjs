@@ -275,7 +275,7 @@ test('native presses, input values and layout reach the caller directly', t => {
   const captured = new Map();
   const capture = props => { captured.set(props.nativeID, props); return props.children; };
   const viewport = {width: 380, height: 800};
-  const native = {View: capture, Text: capture, Pressable: capture, TextInput: capture, I18nManager: {},
+  const native = {View: capture, Text: capture, Pressable: capture, TextInput: capture, I18nManager: {}, Platform: {OS: 'ios'},
     Dimensions: {get: () => viewport}, useWindowDimensions: () => viewport,
     StyleSheet: {flatten: style => style}, useColorScheme: () => 'light'};
   const runtime = nativeModule('plugin/runtime.jsx', native);
@@ -286,7 +286,8 @@ test('native presses, input values and layout reach the caller directly', t => {
   renderToStaticMarkup(host('div', {id: 'page', onLayout, ref},
     host('button', {id: 'row', onClick}, 'Open'),
     host('input', {id: 'choice', type: 'checkbox', checked: false, onChange}),
-    host('input', {id: 'subject', onChange}),
+    host('input', {id: 'subject', onChange, style: {lineHeight: 24}}),
+    host('textarea', {id: 'message', style: {lineHeight: 24}}),
     React.createElement(SourceHost, {elementType: 'div', id: 'source', ref})));
   assert.equal(captured.get('page').ref, ref);
   assert.equal(captured.get('source').ref, undefined);
@@ -298,6 +299,10 @@ test('native presses, input values and layout reach the caller directly', t => {
   assert.equal(click.target, 42);
   captured.get('choice').onPress(event);
   assert.equal(onChange.mock.calls[0].arguments[0].target.checked, true);
+  const subjectStyle = Object.assign({}, ...captured.get('subject').style);
+  assert.equal(subjectStyle.minHeight, 24);
+  assert.equal(subjectStyle.lineHeight, undefined);
+  assert.equal(Object.assign({}, ...captured.get('message').style).lineHeight, 24);
   captured.get('subject').onChangeText('Hello');
   assert.equal(onChange.mock.calls[1].arguments[0].target.value, 'Hello');
 });

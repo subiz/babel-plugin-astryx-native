@@ -1,7 +1,6 @@
 {
   "name": "astryx-native-demo",
   "version": "1.0.0",
-  "private": true,
   "main": "demo/index.js",
   "workspaces": [
     "plugin"
