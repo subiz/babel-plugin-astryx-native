@@ -14,9 +14,9 @@ export function FieldStatus({message, type = 'error'}) {
   </Div>;
 }
 
-export function Field({label, isRequired, description, status, statusVariant = 'detached', children}) {
+export function Field({label, isLabelHidden = false, isRequired, description, status, statusVariant = 'detached', children}) {
   return <VStack gap={1}>
-    <FieldLabel label={label} isRequired={isRequired} description={description}/>
+    {!isLabelHidden && <FieldLabel label={label} isRequired={isRequired} description={description}/>}
     {statusVariant === 'attached' ? <View>
       <View style={{zIndex: 1}}>{children}</View>
       <AttachedFieldStatus status={status}/>
