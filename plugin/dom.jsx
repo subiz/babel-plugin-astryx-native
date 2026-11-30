@@ -1,8 +1,8 @@
 import React, {createContext, useContext, useLayoutEffect, useMemo, useRef, useState} from 'react';
-import {I18nManager, Image, Platform, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View} from 'react-native';
+import {I18nManager, Platform, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View} from 'react-native';
 import {cssLength} from './length.mjs';
 import * as SVG from 'react-native-svg';
-import {Theme, Typography, HtmlHostContext, useStyles, fontStyle, textChildren, valueOf} from './runtime';
+import {Theme, Typography, HtmlHostContext, useStyles, fontStyle, renderImage, textChildren, valueOf} from './runtime';
 import {matchesNativeMedia} from './media';
 export {nativeWindow} from './media';
 
@@ -306,7 +306,7 @@ function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ..
   } else if (tag === 'dialog' && !props.open) {
     view = null;
   } else if (tag === 'img') {
-    view = <Image {...native} accessibilityLabel={props.alt} source={{uri: props.src}} style={box}/>;
+    view = renderImage(props, box, nativeRef);
   } else if ((tag === 'input' || tag === 'textarea') && !isButton) {
     if (tag === 'textarea' && props.rows && !box.height) box.minHeight = Math.max(box.minHeight || 0, props.rows * (text.lineHeight || 20));
     // Keep the CSS line box in Yoga and let UITextField center its own font within it.

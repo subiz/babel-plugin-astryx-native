@@ -1,6 +1,7 @@
 import React, {Children, createContext, useContext, useImperativeHandle, useLayoutEffect, useRef, useState} from 'react';
 import {ActivityIndicator, I18nManager, Pressable, ScrollView, StyleSheet, Text, TextInput as NativeTextInput, View, useColorScheme} from 'react-native';
 import NativeSvg, {Circle, Path} from 'react-native-svg';
+import {Image} from 'expo-image';
 import neutral from './neutral.json';
 import {cssLength} from './length.mjs';
 import {buttonPressHandler, focusNextInput} from './form.mjs';
@@ -10,6 +11,7 @@ export {Circle, Path};
 export function createNativeElement(type, ...args) {
   if (type === 'div') type = Div;
   else if (type === 'span') type = Inline;
+  else if (type === 'img') type = NativeImage;
   return React.createElement(type, ...args);
 }
 
@@ -26,7 +28,7 @@ const boxKeys = new Set(('display position top left right bottom width height mi
   'padding paddingHorizontal paddingVertical paddingLeft paddingRight paddingTop paddingBottom ' +
   'flex flexDirection flexWrap flexGrow flexShrink flexBasis alignItems alignSelf justifyContent gap rowGap columnGap ' +
   'backgroundColor borderRadius borderWidth borderColor borderStyle borderTopWidth borderTopColor borderBottomWidth borderBottomColor ' +
-  'opacity overflow pointerEvents aspectRatio transform zIndex').split(' '));
+  'opacity overflow pointerEvents aspectRatio objectFit transform zIndex').split(' '));
 
 function warn(message) {
   if (warned.has(message)) return;
@@ -213,6 +215,25 @@ function expandedView(box, expansion, props, children) {
 }
 
 export const HtmlHostContext = createContext(null);
+export function renderImage(props, {objectFit = 'fill', ...style}, nativeRef) {
+  for (const key of ['width', 'height']) {
+    const value = props[key];
+    if (style[key] == null && (typeof value === 'number' || /^\d+(?:\.\d+)?$/.test(value))) {
+      style[key] = Number(value);
+    }
+  }
+  const label = props['aria-label'] ?? props.alt;
+  const hidden = props['aria-hidden'] === true || props['aria-hidden'] === 'true';
+  return <Image ref={nativeRef} nativeID={props.id} source={props.src} style={style} contentFit={objectFit}
+    accessible={!!label && !hidden} accessibilityLabel={label} accessibilityRole="image"
+    onLoad={props.onLoad} onError={props.onError} onLayout={props.onLayout}/>;
+}
+
+export function NativeImage(props) {
+  const {box} = useStyles(props.style);
+  return renderImage(props, box, props.ref);
+}
+
 export function Div(props) {
   const Host = useContext(HtmlHostContext);
   return Host ? <Host elementType="div" {...props}/> : <NativeDiv {...props}/>;

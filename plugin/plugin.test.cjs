@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const {transformSync, transformFileSync} = require('@babel/core');
 const options = {configFile: false, babelrc: false, parserOpts: {plugins: ['jsx']}, plugins: [[require('./index.cjs'), {allowAdapters: true}]]};
 
-test('React createElement converts div and span and preserves dynamic components, props and children', () => {
+test('React createElement converts div, span and img and preserves dynamic components, props and children', () => {
   const react = require('react');
   const native = {View: function View() {}, Text: function Text() {}};
   const source = `
@@ -23,13 +23,14 @@ test('React createElement converts div and span and preserves dynamic components
     const caller = {name: 'metro', platform};
     const runtime = platform !== 'web' && evaluate(transformFileSync('plugin/runtime.jsx', {caller}).code, id => {
       if (id === 'react-native') return native;
-      if (id === 'react-native-svg') return {};
+      if (id === 'react-native-svg' || id === 'expo-image') return {};
       return require(id);
     });
     const {code} = transformSync(source, {filename: 'demo/create-element.jsx', caller});
     const api = evaluate(code, id => id === '@subiz/babel-plugin-astryx-native/runtime' ? runtime : require(id));
     const view = platform === 'web' ? 'div' : runtime.Div;
     const text = platform === 'web' ? 'span' : runtime.Inline;
+    const image = platform === 'web' ? 'img' : runtime.NativeImage;
     const ref = react.createRef();
     const el = api.div({key: 'one', ref});
     assert.equal(el.type, view);
@@ -39,7 +40,7 @@ test('React createElement converts div and span and preserves dynamic components
     assert.equal(el.props.children[1].type, text);
     assert.equal(el.props.children[1].props.children, 'second');
     const Custom = () => null;
-    for (const [tag, expected] of [['span', text], ['div', view], [Custom, Custom], [react.Fragment, react.Fragment]]) {
+    for (const [tag, expected] of [['span', text], ['div', view], ['img', image], [Custom, Custom], [react.Fragment, react.Fragment]]) {
       let calls = 0;
       const element = api.dynamic(() => { calls++; return tag; }, null, 'child');
       assert.equal(calls, 1);
@@ -66,7 +67,7 @@ test('upstream stacks render token spacing, logical padding, text and scrollable
     const entry = transformSync(fixture, {...config, filename: 'demo/SourceDemo.jsx'}).code;
     const build = await require('esbuild').build({
       stdin: {contents: entry, resolveDir: path.resolve('demo')}, bundle: true, write: false,
-      format: 'cjs', platform: 'node', external: ['react', 'react-native', 'react-native-svg'],
+      format: 'cjs', platform: 'node', external: ['react', 'react-native', 'react-native-svg', 'expo-image'],
       plugins: [{name: 'native-source', setup(build) {
         build.onLoad({filter: /[/\\](?:@astryxdesign[/\\]core[/\\]src[/\\].*\.tsx?|plugin[/\\]runtime\.jsx)$/},
           ({path: file}) => ({contents: transformFileSync(file, config).code}));
@@ -79,7 +80,7 @@ test('upstream stacks render token spacing, logical padding, text and scrollable
     const bundled = {exports: {}};
     require('node:vm').compileFunction(build.outputFiles[0].text, ['module', 'require'])(bundled, id => {
       if (id === 'react-native') return native;
-      if (id === 'react-native-svg') return {};
+      if (id === 'react-native-svg' || id === 'expo-image') return {};
       return require(id);
     });
     assert.equal(renderToStaticMarkup(bundled.exports.stack), 'label');
@@ -236,7 +237,7 @@ test('Astryx Spinner keeps its themed indicator and uses ActivityIndicator by de
   const runtime = {};
   compileFunction(code, ['exports', 'require'])(runtime, id => {
     if (id === 'react-native') return native;
-    if (id === 'react-native-svg') return {};
+    if (id === 'react-native-svg' || id === 'expo-image') return {};
     return require(id);
   });
   const {Theme, Typography, NativeSpinner} = runtime;
@@ -314,7 +315,7 @@ test('native layout resolves an inherited calculated inset before using the var 
   const runtime = {};
   require('node:vm').compileFunction(code, ['exports', 'require'])(runtime, id => {
     if (id === 'react-native') return {StyleSheet: {flatten: style => style}, useColorScheme: () => 'light'};
-    if (id === 'react-native-svg') return {};
+    if (id === 'react-native-svg' || id === 'expo-image') return {};
     return require(id);
   });
   function Indicator() {
@@ -330,10 +331,45 @@ function nativeModule(file, native, modules = {}) {
   const caller = {name: 'metro', platform: 'android'};
   const {code} = transformFileSync(file, {caller});
   const exports = {};
-  require('node:vm').compileFunction(code, ['exports', 'require'])(exports, id =>
-    modules[id] ?? (id === 'react-native' ? native : id === 'react-native-svg' ? {} : require(id)));
+  const mocks = {'react-native': native, 'react-native-svg': {}, 'expo-image': {}, ...modules};
+  require('node:vm').compileFunction(code, ['exports', 'require'])(exports, id => mocks[id] ?? require(id));
   return exports;
 }
+
+test('img JSX renders Expo Image in both native host modes', () => {
+  const {renderToStaticMarkup} = require('react-dom/server');
+  const fixture = 'export const picture = props => <img {...props}/>';
+  const images = [];
+  const native = {I18nManager: {}, useWindowDimensions: () => ({width: 320, height: 640}),
+    useColorScheme: () => 'light', StyleSheet: {flatten: style => style}};
+  const runtime = nativeModule('plugin/runtime.jsx', native, {
+    'expo-image': {Image: props => { images.push(props); return null; }},
+  });
+  const dom = nativeModule('plugin/dom.jsx', native, {'./runtime': runtime, './media': {}});
+  for (const filename of ['demo/SourceDemo.jsx', 'demo/Card.jsx']) {
+    const config = {filename, caller: {name: 'metro', platform: 'ios'}};
+    const {code} = transformSync(fixture, config);
+    const exports = {};
+    const mocks = {'@subiz/babel-plugin-astryx-native/runtime': runtime, '@subiz/babel-plugin-astryx-native/dom': dom};
+    require('node:vm').compileFunction(code, ['exports', 'require'])(exports, id => mocks[id] ?? require(id));
+    const props = {src: 'https://example.org/avatar.png', alt: 'Portrait', width: 80, height: '32',
+      onError() {}, onLoad() {}, style: {width: '48px', objectFit: 'cover'}};
+    renderToStaticMarkup(exports.picture(props));
+    const image = images.pop();
+    assert.equal(image.source, props.src);
+    assert.equal(image.contentFit, 'cover');
+    assert.deepEqual(image.style, {width: 48, height: 32});
+    assert.equal(image.accessible, true);
+    assert.equal(image.accessibilityLabel, 'Portrait');
+    assert.equal(image.onError, props.onError);
+    assert.equal(image.onLoad, props.onLoad);
+    renderToStaticMarkup(exports.picture({src: 12, alt: ''}));
+    const decorative = images.pop();
+    assert.equal(decorative.source, 12);
+    assert.equal(decorative.accessible, false);
+    assert.equal(decorative.contentFit, 'fill');
+  }
+});
 
 test('native presses, input values and layout reach the caller directly', t => {
   const React = require('react');

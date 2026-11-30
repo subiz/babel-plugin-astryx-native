@@ -8,6 +8,7 @@ From your app’s root directory, install the plugin with npm.
 
 ```sh
 npm install @subiz/babel-plugin-astryx-native
+npx expo install expo-image
 ```
 
 Install it as an application dependency. Babel emits imports from the package’s native runtime, so Metro needs it when bundling the app.
@@ -48,6 +49,24 @@ module.exports = api => {
 Set the first rule’s `test` to the directory containing your shared screens and their child components. It resolves Astryx imports to package source and translates JSX in standalone files such as SVG icons. The second rule translates the host elements inside Astryx itself. The third resolves Astryx imports in the plugin’s field and layout helpers.
 
 The default Spinner artwork on native uses React Native's ActivityIndicator with the size and color resolved by Astryx.
+
+## Render an image
+
+Use `<img>` in a shared component such as `src/shared/Logo.jsx`. On iOS and Android, the plugin renders it with `Image` from `expo-image`. Here, `objectFit: 'contain'` keeps the entire logo visible inside a 64 × 64 square.
+
+```jsx
+export default function Logo() {
+  return (
+    <img
+      src="https://reactnative.dev/img/tiny_logo.png"
+      alt="React Native logo"
+      width={64}
+      height={64}
+      style={{objectFit: 'contain'}}
+    />
+  )
+}
+```
 
 ## Render a shared screen
 

@@ -3,7 +3,7 @@ const {adaptNativeButtonLoading, adaptNativeSpinner, adaptNativeSurface, package
 const runtime = '@subiz/babel-plugin-astryx-native/runtime';
 const tags = {
   form: 'NativeForm', div: 'Div', section: 'Div', main: 'Div', header: 'Div', span: 'Inline',
-  p: 'Inline', h1: 'Inline', h2: 'Inline', button: 'NativePressable',
+  p: 'Inline', h1: 'Inline', h2: 'Inline', button: 'NativePressable', img: 'NativeImage',
   dl: 'DefinitionList', dt: 'DefinitionTerm', dd: 'DefinitionValue',
   svg: 'Svg', path: 'Path', circle: 'Circle',
 };
