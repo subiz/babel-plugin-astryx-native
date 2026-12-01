@@ -1,6 +1,6 @@
 {
   "name": "@subiz/babel-plugin-astryx-native",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "main": "./index.cjs",
   "exports": {
     ".": "./index.cjs",
@@ -25,9 +25,9 @@
     "selector-sheet.jsx"
   ],
   "peerDependencies": {
-    "@babel/core": "^7.0.0",
+    "@babel/core": "^7.29.16",
     "@gorhom/bottom-sheet": ">=5.2.14 <6",
-    "@react-native-community/datetimepicker": "^9.2.1",
+    "@react-native-community/datetimepicker": "^9.3.0",
     "expo-image": "^58.0.0",
     "react": ">=19",
     "react-native": ">=0.83 <1",
