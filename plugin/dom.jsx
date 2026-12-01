@@ -25,16 +25,22 @@ const logical = {inlineSize: 'width', blockSize: 'height', minInlineSize: 'minWi
   borderBlockStartWidth: 'borderTopWidth', borderBlockStartColor: 'borderTopColor',
   borderBlockEndWidth: 'borderBottomWidth', borderBlockEndColor: 'borderBottomColor'};
 
+function nativeStyleValue(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+  let value = nativeStyleValue(raw.default);
+  for (const [condition, alternate] of Object.entries(raw)) {
+    if (condition.startsWith('@media') && matchesNativeMedia(condition)) {
+      const resolved = nativeStyleValue(alternate);
+      if (resolved !== undefined) value = resolved;
+    }
+  }
+  return value;
+}
+
 function nativeStyle(source, parentStyle) {
   const result = {};
   for (const [key, raw] of Object.entries(source ?? {})) {
-    let value = raw;
-    if (value && typeof value === 'object' && !Array.isArray(value)) {
-      value = raw.default;
-      for (const [condition, alternate] of Object.entries(raw)) {
-        if (condition.startsWith('@media') && matchesNativeMedia(condition)) value = alternate;
-      }
-    }
+    let value = nativeStyleValue(raw);
     if (value === 'inherit') value = parentStyle[key];
     if (value != null) result[logical[key] ?? key] = value;
   }
@@ -323,6 +329,13 @@ function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ..
         props.onChange?.(event);
         props.onInput?.(event);
       }}/>;
+  } else if (insideText && flat.display === 'inline' && (tag === 'a' || tag === 'button') && (isButton || props.onClick)) {
+    // Astryx Link renders a button when the caller provides onClick without href.
+    const isLink = tag === 'a' || props.role === 'link' || props.className?.split(/\s+/).includes('astryx-link');
+    view = <Text {...native} style={textStyle} accessibilityRole={isLink ? 'link' : 'button'}
+      accessibilityState={{disabled}} onPress={!disabled && props.onClick ? press : undefined}>
+      <InText.Provider value>{children}</InText.Provider>
+    </Text>;
   } else if (isButton || props.onClick) {
     const tab = props['data-tab-value'] != null;
     const role = isChoiceInput ? props.type : props.role === 'checkbox' ? 'checkbox' : tab ? 'tab' : 'button';

@@ -21,14 +21,19 @@
     "dom.jsx",
     "length.mjs",
     "media.js",
-    "surfaces.jsx"
+    "surfaces.jsx",
+    "selector-sheet.jsx"
   ],
   "peerDependencies": {
     "@babel/core": "^7.0.0",
+    "@gorhom/bottom-sheet": ">=5.2.14 <6",
     "@react-native-community/datetimepicker": "^9.2.1",
     "expo-image": "^58.0.0",
     "react": ">=19",
     "react-native": ">=0.83 <1",
+    "react-native-gesture-handler": ">=2.16.1 <4",
+    "react-native-reanimated": "^4.7.1",
+    "react-native-safe-area-context": "^5.11.1",
     "react-native-svg": ">=15 <16"
   }
 }

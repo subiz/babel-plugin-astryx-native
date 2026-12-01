@@ -1,6 +1,7 @@
 const {adaptNativeButtonLoading, adaptNativeSpinner, adaptNativeSurface, packageSource,
   sourceComponents, sourceEntry, singleReexport} = require('./source.cjs');
 const runtime = '@subiz/babel-plugin-astryx-native/runtime';
+const nativeSelectors = new Set(['Selector', 'MultiSelector']);
 const tags = {
   form: 'NativeForm', div: 'Div', section: 'Div', main: 'Div', header: 'Div', span: 'Inline',
   p: 'Inline', h1: 'Inline', h2: 'Inline', button: 'NativePressable', img: 'NativeImage',
@@ -12,8 +13,7 @@ const components = new Set(['Button', 'Tooltip', 'Text', 'TextInput', 'FormLayou
 const adapterModules = new Map();
 for (const [module, names] of Object.entries({
   fields: ['Banner', 'CheckboxList', 'CheckboxListItem', 'DateInput', 'Field', 'FieldStatus',
-    'MultiSelector', 'SegmentedControl',
-    'SegmentedControlItem', 'Selector', 'Switch', 'TextArea', 'TimeInput'],
+    'SegmentedControl', 'SegmentedControlItem', 'Switch', 'TextArea', 'TimeInput'],
   layout: ['Center', 'Dialog', 'DialogHeader', 'Layout', 'LayoutContent', 'LayoutFooter', 'LayoutHeader',
     'StackItem', 'Step', 'Stepper', 'VisuallyHidden', 'useToast'],
 })) {
@@ -72,6 +72,22 @@ module.exports = function astryxNative(babel) {
               continue;
             }
             if (!/^@astryxdesign\/core(?:\/|$)/.test(source) || path.node.importKind === 'type') continue;
+            if (!state.opts.astryxSource) {
+              // The browser selector opens an anchored DOM layer. Use the native sheet for app imports.
+              const selectors = path.get('specifiers').filter(spec => !spec.isImportNamespaceSpecifier() &&
+                spec.node.importKind !== 'type' &&
+                nativeSelectors.has(spec.node.imported?.name ?? source.split('/').pop()));
+              if (selectors.length) {
+                const nativeImports = selectors.map(spec => t.importSpecifier(spec.node.local,
+                  t.identifier(spec.node.imported?.name ?? source.split('/').pop())));
+                path.insertBefore(t.importDeclaration(nativeImports, t.stringLiteral('@subiz/babel-plugin-astryx-native/fields')));
+                for (const spec of selectors) spec.remove();
+                if (!path.node.specifiers.length) {
+                  path.remove();
+                  continue;
+                }
+              }
+            }
             if ((state.opts.compilePackageSource || state.opts.astryxSource) && source.startsWith('@astryxdesign/core/')) {
               path.node.source.value = packageSource('./' + source.slice('@astryxdesign/core/'.length), state.filename);
               continue;

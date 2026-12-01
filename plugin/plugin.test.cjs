@@ -181,6 +181,21 @@ test('the default rejects adapters and metadata reads the installed component bo
   assert.doesNotMatch(compiled, /["'](?:dt|dd)["']/);
 });
 
+test('the plugin maps Selector imports to the native sheet fields in both app modes', () => {
+  const input = `import {Selector as Menu, SelectorOption} from '@astryxdesign/core/Selector';
+    import {MultiSelector as List} from '@astryxdesign/core';
+    <><Menu/><List/></>;`;
+  for (const compilePackageSource of [false, true]) {
+    const code = transformSync(compilePackageSource ? input : input.replace(', SelectorOption', ''), {
+      ...options, filename: 'demo/example.jsx',
+      plugins: [[require('./index.cjs'), {compilePackageSource}]],
+    }).code;
+    assert.match(code, /import { Selector as Menu } from "@subiz\/babel-plugin-astryx-native\/fields"/);
+    assert.match(code, /import { MultiSelector as List } from "@subiz\/babel-plugin-astryx-native\/fields"/);
+    if (compilePackageSource) assert.match(code, /import { SelectorOption } from ".*core\/src\/Selector\/index\.ts"/);
+  }
+});
+
 test('the source demo forbids component replacements in both mobile builds', () => {
   for (const platform of ['android', 'ios']) {
     const filename = require('node:path').resolve('demo/SourceDemo.jsx');
@@ -385,8 +400,15 @@ test('native presses, input values and layout reach the caller directly', t => {
   const {createHostElement: host, SourceHost} = nativeModule('plugin/dom.jsx', native, {'./runtime': runtime, './media': media});
   const onLayout = t.mock.fn(), onClick = t.mock.fn(), onChange = t.mock.fn();
   const ref = React.createRef();
+  const inputHeight = 'max(var(--size-element-lg), calc(var(--text-body-size) * var(--text-body-leading) + 2 * var(--border-width)))';
   renderToStaticMarkup(host('div', {id: 'page', onLayout, ref},
     host('button', {id: 'row', onClick}, 'Open'),
+    host('div', {id: 'input-row', style: {height: {
+      default: inputHeight,
+      '@media (pointer: coarse)': {
+        '@supports (-webkit-touch-callout: none)': '40px',
+      },
+    }}}),
     host('input', {id: 'choice', type: 'checkbox', checked: false, onChange}),
     host('input', {id: 'subject', onChange, style: {lineHeight: 24}}),
     host('textarea', {id: 'message', style: {lineHeight: 24}}),
@@ -394,6 +416,7 @@ test('native presses, input values and layout reach the caller directly', t => {
   assert.equal(captured.get('page').ref, ref);
   assert.equal(captured.get('source').ref, undefined);
   assert.equal(captured.get('page').onLayout, onLayout);
+  assert.equal(captured.get('input-row').style.height, 36);
   const event = {currentTarget: 42, target: 99, stopPropagation: t.mock.fn()};
   captured.get('row').onPress(event);
   const click = onClick.mock.calls[0].arguments[0];
@@ -407,6 +430,39 @@ test('native presses, input values and layout reach the caller directly', t => {
   assert.equal(Object.assign({}, ...captured.get('message').style).lineHeight, 24);
   captured.get('subject').onChangeText('Hello');
   assert.equal(onChange.mock.calls[1].arguments[0].target.value, 'Hello');
+});
+
+test('inline links stay inside the native text flow and forward presses', t => {
+  const {renderToStaticMarkup} = require('react-dom/server');
+  const captured = new Map();
+  const capture = name => props => {
+    if (props.nativeID) captured.set(props.nativeID, {name, props});
+    return props.children;
+  };
+  const viewport = {width: 380, height: 800};
+  const native = {View: capture('View'), Text: capture('Text'), Pressable: capture('Pressable'),
+    I18nManager: {}, Platform: {OS: 'android'}, Dimensions: {get: () => viewport},
+    useWindowDimensions: () => viewport, StyleSheet: {flatten: style => style}, useColorScheme: () => 'light'};
+  const runtime = nativeModule('plugin/runtime.jsx', native);
+  const media = nativeModule('plugin/media.js', native);
+  const {createSourceElement: host} = nativeModule('plugin/dom.jsx', native, {'./runtime': runtime, './media': media});
+  const onClick = t.mock.fn();
+  const style = {display: 'inline', color: '#0066ff'};
+  const markup = renderToStaticMarkup(host('div', null,
+    host('span', null, 'Read ', host('button', {id: 'terms', className: 'astryx-link custom', style, onClick},
+      host('span', null, 'the terms')), ' and ',
+    host('a', {id: 'privacy', style, onClick}, 'the privacy policy'), '.'),
+    host('button', {id: 'standalone', className: 'astryx-link', style, onClick}, 'Learn more')));
+  assert.match(markup, /Read the terms and the privacy policy\./);
+  for (const id of ['terms', 'privacy']) {
+    const {name, props} = captured.get(id);
+    assert.equal(name, 'Text');
+    assert.equal(props.accessibilityRole, 'link');
+    assert.equal(props.style.color, '#0066ff');
+    props.onPress({currentTarget: id, stopPropagation() {}});
+  }
+  assert.equal(captured.get('standalone').name, 'Pressable');
+  assert.deepEqual(onClick.mock.calls.map(({arguments: args}) => args[0].currentTarget), ['terms', 'privacy']);
 });
 
 test('media listeners follow native dimensions and release subscriptions', t => {
