@@ -4,6 +4,7 @@ import {cssLength} from './length.mjs';
 import * as SVG from 'react-native-svg';
 import {Theme, Typography, HtmlHostContext, useStyles, fontStyle, renderImage, textChildren, valueOf} from './runtime';
 import {matchesNativeMedia} from './media';
+import {ChoiceFieldContext, changeChoice as changeFieldChoice} from './controls';
 export {nativeWindow} from './media';
 
 const TableTracks = createContext(null);
@@ -114,6 +115,17 @@ function indexedCells(children) {
   return cells(children);
 }
 
+// A clickable field wrapper focuses its input; it must not hide that input
+// behind one accessibility button on iOS.
+function containsTextEntry(children) {
+  return React.Children.toArray(children).some(child => {
+    if (!React.isValidElement(child)) return false;
+    const tag = child.props.elementType ?? child.type;
+    if (tag === 'textarea' || (tag === 'input' && !['checkbox', 'radio', 'button', 'submit'].includes(child.props.type))) return true;
+    return containsTextEntry(child.props.children);
+  });
+}
+
 function ViewportRoot({props}) {
   const viewport = useWindowDimensions();
   return <Viewport.Provider value={viewport}><NativeElement {...props} viewport={viewport}/></Viewport.Provider>;
@@ -185,6 +197,7 @@ function HorizontalScroller({ref, onLayout, children, ...props}) {
 }
 
 function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ...props}) {
+  const choice = useContext(ChoiceFieldContext);
   const insideText = useContext(InText);
   const parentStyle = useContext(ParentStyle);
   const flat = nativeStyle(style, parentStyle);
@@ -196,6 +209,10 @@ function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ..
   if (flat.flexDirection == null && ['flex','inline-flex'].includes(flat.display)) flat.flexDirection = 'row';
   const {theme, text, box, expansion} = useStyles(flat, children, parentStyle);
   const isFlexContainer = box.display === 'flex' || box.display === 'inline-flex';
+  // CSS ignores whitespace-only anonymous flex items. Yoga would otherwise
+  // allocate a Text node and an extra gap (or space-between slot) for them.
+  if (isFlexContainer) children = React.Children.toArray(children)
+    .filter(child => typeof child !== 'string' || child.trim() !== '');
   const units = {rem: 16, em: text.fontSize ?? 16, lh: text.lineHeight || 20,
     cqi: viewport.width / 100, vi: viewport.width / 100, vw: viewport.width / 100,
     vh: viewport.height / 100, dvh: viewport.height / 100};
@@ -210,7 +227,7 @@ function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ..
     delete box.width;
     box.alignSelf = 'stretch';
   }
-  if (flat.display === 'inline-flex' && typeof box.height === 'number' && typeof box.paddingBlock === 'number'
+  if (isFlexContainer && typeof box.height === 'number' && typeof box.paddingBlock === 'number'
       && typeof text.lineHeight === 'number' && flat.alignItems === 'center') {
     box.paddingBlock = Math.min(box.paddingBlock, Math.max(0, (box.height - text.lineHeight) / 2));
   }
@@ -288,6 +305,7 @@ function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ..
       preventDefault() { event.preventDefault(); }, stopPropagation() { event.stopPropagation(); }};
     activate?.(click);
   };
+  const choiceLabel = choice && (props.htmlFor === choice.id || props.id && props.id === choice.descriptionID);
   const selected = props['aria-current'] === 'true' || props['aria-current'] === true || props['aria-selected'] === true;
   let view;
   if (props.role === 'tooltip' || flat.visibility === 'hidden' || flat.clip === 'rect(0, 0, 0, 0)' || flat.display === 'none') {
@@ -336,10 +354,20 @@ function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ..
       accessibilityState={{disabled}} onPress={!disabled && props.onClick ? press : undefined}>
       <InText.Provider value>{children}</InText.Provider>
     </Text>;
+  } else if (choiceLabel) {
+    // The platform switch is the single accessibility control. Its visible
+    // label/description remain touch targets without becoming extra buttons.
+    view = <Pressable {...native} accessible={false} focusable={false}
+      accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={box}
+      disabled={!!choice.isDisabled || !!choice['aria-busy']}
+      onPress={event => { event.stopPropagation(); changeFieldChoice(choice, !choice.checked, event); }}>
+      <Typography.Provider value={text}>{textChildren(children)}</Typography.Provider>
+    </Pressable>;
   } else if (isButton || props.onClick) {
     const tab = props['data-tab-value'] != null;
-    const role = isChoiceInput ? props.type : props.role === 'checkbox' ? 'checkbox' : tab ? 'tab' : 'button';
-    const controlProps = {...native, disabled, onPress: press, style: box, accessibilityRole: role,
+    const role = isChoiceInput ? props.type : ['checkbox', 'radio', 'switch'].includes(props.role) ? props.role : tab ? 'tab' : 'button';
+    const fieldWrapper = !isButton && (containsTextEntry(children) || !!choice);
+    const controlProps = {...native, disabled, onPress: press, style: box, accessible: fieldWrapper ? false : undefined, accessibilityRole: fieldWrapper ? undefined : role,
       accessibilityState: {disabled, selected: tab ? selected : undefined, checked: props.checked ?? props['aria-checked']},
       children: textChildren(tag === 'tr' ? indexedCells(children) : children)};
     if (isChoiceInput) view = <ChoiceInput {...controlProps} role={role} checked={!!props.checked} activate={changeChoice}/>;

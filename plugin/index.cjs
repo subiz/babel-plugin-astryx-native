@@ -1,4 +1,4 @@
-const {adaptNativeButtonLoading, adaptNativeSpinner, adaptNativeSurface, packageSource,
+const {adaptNativeButtonLoading, adaptNativeSpinner, adaptNativeSwitch, adaptNativeSurface, packageSource,
   sourceComponents, sourceEntry, singleReexport} = require('./source.cjs');
 const runtime = '@subiz/babel-plugin-astryx-native/runtime';
 const nativeSelectors = new Set(['Selector', 'MultiSelector']);
@@ -13,7 +13,7 @@ const components = new Set(['Button', 'Tooltip', 'Text', 'TextInput', 'FormLayou
 const adapterModules = new Map();
 for (const [module, names] of Object.entries({
   fields: ['Banner', 'CheckboxList', 'CheckboxListItem', 'DateInput', 'Field', 'FieldStatus',
-    'SegmentedControl', 'SegmentedControlItem', 'Switch', 'TextArea', 'TimeInput'],
+    'SegmentedControl', 'SegmentedControlItem', 'TextArea', 'TimeInput'],
   layout: ['Center', 'Dialog', 'DialogHeader', 'Layout', 'LayoutContent', 'LayoutFooter', 'LayoutHeader',
     'StackItem', 'Step', 'Stepper', 'VisuallyHidden', 'useToast'],
 })) {
@@ -49,6 +49,7 @@ module.exports = function astryxNative(babel) {
           if (dom && state.opts.astryxSource) {
             adaptNativeButtonLoading(program, state.filename, t);
             adaptNativeSpinner(program, state.filename, t, runtime);
+            adaptNativeSwitch(program, state.filename, t);
             for (const path of program.get('body')) {
               if (!path.isImportDeclaration() && !path.isExportNamedDeclaration()) continue;
               adaptNativeSurface(path, state.filename, t);

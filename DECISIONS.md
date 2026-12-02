@@ -8,7 +8,7 @@ When adding support for a component, inspect its upstream implementation first. 
 
 A separate implementation gives us two versions of the same behavior. Every upstream fix or API change then requires a compatibility review, and often a matching change and another round of tests. Reusing the upstream implementation keeps that maintenance work focused on the web-to-native translations.
 
-A component-specific native implementation is a rare exception. For example, the [Switch adapter](./plugin/fields.jsx) uses React Native’s platform switch. Before taking this approach, identify the behavior that primitive translation would miss and explain why the native control is worth maintaining. Keep the adapter narrow, verify its props, events, and accessibility behavior against upstream Astryx, and revisit those checks when upgrading Astryx.
+A component-specific native implementation is a rare exception. For example, the [Switch presentation translation](./plugin/controls.jsx) uses React Native’s platform switch for dragging and animation, which upstream implements with browser gesture listeners and DOM measurements. The source transform retains upstream state, change actions, labels, and status messages; it replaces only the input and track presentation. Before taking this approach, identify the behavior that primitive translation would miss and explain why the native control is worth maintaining. Keep the adapter narrow, verify its props, events, and accessibility behavior against upstream Astryx, and revisit those checks when upgrading Astryx.
 
 ## 2. Render mobile hosts directly
 

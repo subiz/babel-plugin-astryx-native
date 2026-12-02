@@ -4,6 +4,7 @@ const path = require('node:path');
 const sourceComponents = new Map([
   ['Stack', 'Stack'], ['HStack', 'HStack'], ['VStack', 'VStack'],
   ['RadioList', 'RadioList'], ['RadioListItem', 'RadioList'],
+  ['Switch', 'Switch'],
   ['Divider', 'Divider'], ['MetadataList', 'MetadataList'], ['MetadataListItem', 'MetadataList'],
 ]);
 
@@ -59,6 +60,7 @@ const nativeSurfaces = new Map([
   ['theme/useTheme', ['useTheme', 'useThemeName']],
   ['BottomSheet/BottomSheet', 'BottomSheet'],
   ['Dialog/Dialog', 'Dialog'],
+  ['Drawer/Drawer', 'Drawer'],
   ['Layer/LayerProvider', 'LayerProvider'],
   ['Toast/useToast', 'useToast'],
   ['hooks/useAnnounce', 'useAnnounce'],
@@ -103,6 +105,48 @@ function adaptNativeButtonLoading(program, filename, t) {
   }
 }
 
+// Keep Switch's state machine and FieldLabel/FieldStatus. Only its browser
+// input/track presentation changes: UIKit/Android own the drag and animation.
+function adaptNativeSwitch(program, filename, t) {
+  if (!/[/\\]@astryxdesign[/\\]core[/\\]src[/\\]Switch[/\\]Switch\.tsx$/.test(filename)) return;
+  const component = program.get('body').find(path => path.isExportNamedDeclaration() &&
+    path.node.declaration?.id?.name === 'Switch')?.get('declaration');
+  const surface = component?.scope.getBinding('switchElement')?.path.get('init');
+  let input, indicator;
+  surface?.traverse({
+    JSXElement(path) {
+      if (path.node.openingElement.name.name === 'input') input = t.cloneNode(path.node, true);
+    },
+    LogicalExpression(path) {
+      if (t.isIdentifier(path.node.left, {name: 'isBusy'}) &&
+          t.isJSXElement(path.node.right) && path.node.right.openingElement.name.name === 'Spinner') {
+        indicator = t.cloneNode(path.node, true);
+      }
+    },
+  });
+  const result = component?.get('body.body').find(path => path.isReturnStatement());
+  if (!input || !indicator || !result) {
+    throw program.buildCodeFrameError('Update the Astryx Native Switch presentation transform for this version of Astryx.');
+  }
+  const control = program.scope.generateUidIdentifier('SwitchInput');
+  const field = program.scope.generateUidIdentifier('ChoiceField');
+  input.openingElement.name = t.jsxIdentifier(control.name);
+  const attribute = (name, value) => t.jsxAttribute(t.jsxIdentifier(name), t.jsxExpressionContainer(value));
+  for (const name of ['label', 'description', 'descriptionID', 'disabledMessage', 'isDisabled', 'size']) {
+    input.openingElement.attributes.push(attribute(name, t.identifier(name)));
+  }
+  input.openingElement.attributes.push(attribute('status', t.identifier('status')),
+    attribute('indicator', indicator));
+  surface.replaceWith(input);
+  result.node.argument = t.jsxElement(t.jsxOpeningElement(t.jsxIdentifier(field.name),
+    [attribute('control', t.identifier('switchElement'))]), t.jsxClosingElement(t.jsxIdentifier(field.name)),
+    [result.node.argument]);
+  program.unshiftContainer('body', t.importDeclaration([
+    t.importSpecifier(control, t.identifier('SwitchInput')),
+    t.importSpecifier(field, t.identifier('ChoiceField')),
+  ], t.stringLiteral('@subiz/babel-plugin-astryx-native/controls')));
+}
+
 function adaptNativeSpinner(program, filename, t, runtime) {
   if (!/[/\\]@astryxdesign[/\\]core[/\\]src[/\\]Spinner[/\\]Spinner\.tsx$/.test(filename)) return;
   const nativeSpinner = program.scope.generateUidIdentifier('NativeSpinner');
@@ -125,5 +169,5 @@ function adaptNativeSpinner(program, filename, t, runtime) {
   ));
 }
 
-module.exports = {adaptNativeButtonLoading, adaptNativeSpinner, adaptNativeSurface, packageSource,
+module.exports = {adaptNativeButtonLoading, adaptNativeSpinner, adaptNativeSwitch, adaptNativeSurface, packageSource,
   sourceComponents, sourceEntry, singleReexport};

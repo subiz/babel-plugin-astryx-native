@@ -1,6 +1,6 @@
 {
   "name": "@subiz/babel-plugin-astryx-native",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "main": "./index.cjs",
   "exports": {
     ".": "./index.cjs",
@@ -8,6 +8,7 @@
     "./fields": "./fields.jsx",
     "./layout": "./layout.jsx",
     "./dom": "./dom.jsx",
+    "./controls": "./controls.jsx",
     "./surfaces": "./surfaces.jsx"
   },
   "files": [
@@ -19,6 +20,7 @@
     "fields.jsx",
     "layout.jsx",
     "dom.jsx",
+    "controls.jsx",
     "length.mjs",
     "media.js",
     "surfaces.jsx",

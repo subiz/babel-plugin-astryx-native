@@ -203,8 +203,9 @@ test('the source demo forbids component replacements in both mobile builds', () 
     const {code} = transformFileSync(filename, config);
     assert.match(code, /core\/src\/MetadataList\/index\.ts/);
     assert.doesNotMatch(code, /astryx-native\/(?:runtime|fields|layout)|\.Fallback\b/);
-    assert.throws(() => transformSync("import {Switch} from '@astryxdesign/core/Switch'; <Switch/>", config),
-      /Switch is not compiled from Astryx source/);
+    const compiledSwitch = transformSync("import {Switch} from '@astryxdesign/core/Switch'; <Switch/>", config).code;
+    assert.match(compiledSwitch, /core\/src\/Switch\/index\.ts/);
+    assert.doesNotMatch(compiledSwitch, /astryx-native\/fields/);
   }
 });
 
@@ -347,6 +348,9 @@ function nativeModule(file, native, modules = {}) {
   const {code} = transformFileSync(file, {caller});
   const exports = {};
   const mocks = {'react-native': native, 'react-native-svg': {}, 'expo-image': {}, ...modules};
+  if (file === 'plugin/dom.jsx') mocks['./controls'] = nativeModule('plugin/controls.jsx', native, {
+    './runtime': modules['./runtime'] ?? nativeModule('plugin/runtime.jsx', native),
+  });
   require('node:vm').compileFunction(code, ['exports', 'require'])(exports, id => mocks[id] ?? require(id));
   return exports;
 }
@@ -483,4 +487,112 @@ test('media listeners follow native dimensions and release subscriptions', t => 
   assert.equal(listener.mock.calls[0].arguments[0].matches, true);
   media.removeEventListener('change', listener);
   assert.equal(remove.mock.callCount(), 1);
+});
+
+test('Switch keeps upstream behavior and replaces only its browser control on mobile', () => {
+  const filename = 'node_modules/@astryxdesign/core/src/Switch/Switch.tsx';
+  for (const platform of ['ios', 'android', 'web']) {
+    const {code} = transformFileSync(filename, {caller: {name: 'metro', platform}});
+    assert.match(code, /useOptimistic/);
+    assert.match(code, /changeAction/);
+    assert.match(code, /defaultPrevented/);
+    assert.match(code, /FieldLabel/);
+    assert.match(code, /FieldStatus/);
+    if (platform === 'web') {
+      assert.doesNotMatch(code, /astryx-native\/controls/);
+      assert.match(code, /["']input["']/);
+    } else {
+      assert.match(code, /astryx-native\/controls/);
+      assert.match(code, /SwitchInput/);
+      assert.match(code, /ChoiceField/);
+      assert.doesNotMatch(code, /elementType:\s*["']input["']/);
+    }
+  }
+  for (const source of ['@astryxdesign/core', '@astryxdesign/core/Switch']) {
+    for (const allowAdapters of [false, true]) {
+      const {code} = transformSync(`import {Switch as Toggle} from '${source}'; <Toggle/>;`, {
+        ...options, filename: 'demo/SourceDemo.jsx',
+        plugins: [[require('./index.cjs'), {allowAdapters}]],
+      });
+      assert.match(code, /core\/src\/Switch\/index\.ts/);
+      assert.doesNotMatch(code, /astryx-native\/fields/);
+    }
+  }
+});
+
+test('native Switch and its labels share cancellable events, accessibility and busy guards', t => {
+  const React = require('react');
+  const {renderToStaticMarkup} = require('react-dom/server');
+  const switches = [], presses = [];
+  const native = {I18nManager: {}, Platform: {OS: 'ios'},
+    Dimensions: {get: () => ({width: 320, height: 640})},
+    useWindowDimensions: () => ({width: 320, height: 640}),
+    useColorScheme: () => 'light', StyleSheet: {flatten: style => style},
+    View: props => props.children, Text: props => props.children,
+    Switch: props => {switches.push(props); return null;},
+    Pressable: props => {presses.push(props); return props.children;},
+  };
+  const runtime = nativeModule('plugin/runtime.jsx', native);
+  const controls = nativeModule('plugin/controls.jsx', native, {'./runtime': runtime});
+  const media = nativeModule('plugin/media.js', native);
+  // Use the same scope in both modules, as Metro does.
+  const {code} = transformFileSync('plugin/dom.jsx', {caller: {name: 'metro', platform: 'ios'}});
+  const dom = {};
+  const mocks = {'react-native': native, 'react-native-svg': {}, './runtime': runtime, './media': media, './controls': controls};
+  require('node:vm').compileFunction(code, ['exports', 'require'])(dom, id => mocks[id] ?? require(id));
+  const onChange = t.mock.fn(event => event.preventDefault());
+  const onFocus = t.mock.fn(), onBlur = t.mock.fn();
+  const props = {id: 'setting', name: 'notifications', checked: false, label: 'Notifications',
+    description: 'Receive updates', descriptionID: 'description', onChange, onFocus, onBlur,
+    status: {type: 'error', message: 'Choose a setting'}, size: 'sm'};
+  const render = extra => {
+    switches.length = 0; presses.length = 0;
+    const control = React.createElement(controls.SwitchInput, {...props, ...extra});
+    return renderToStaticMarkup(React.createElement(controls.ChoiceField, {control}, control,
+      dom.createSourceElement('label', {htmlFor: props.id}, 'Notifications'),
+      dom.createSourceElement('span', {id: 'description'}, 'Receive updates'),
+      dom.createSourceElement('span', {id: 'status'}, 'Choose a setting')));
+  };
+  assert.equal(render(), 'NotificationsReceive updatesChoose a setting');
+  const input = switches[0];
+  assert.equal(input.accessibilityRole, 'switch');
+  assert.equal(input.accessibilityLabel, 'Notifications');
+  assert.equal(input.accessibilityHint, 'Receive updates. Choose a setting');
+  assert.equal(input.onFocus, onFocus);
+  assert.equal(input.onBlur, onBlur);
+  assert.deepEqual(input.style, {opacity: 1, transform: [{scale: 0.8}]});
+  const nativeEvent = {nativeEvent: {value: true}, preventDefault: t.mock.fn(), stopPropagation: t.mock.fn()};
+  input.onChange(nativeEvent);
+  const event = onChange.mock.calls[0].arguments[0];
+  assert.deepEqual(event.target, {id: 'setting', name: 'notifications', type: 'checkbox', checked: true, value: 'on'});
+  assert.equal(event.currentTarget, event.target);
+  assert.equal(event.defaultPrevented, true);
+  assert.equal(event.isDefaultPrevented(), true);
+  assert.equal(nativeEvent.preventDefault.mock.calls.length, 1);
+  // Only the label and description forward activation; status is not clickable.
+  assert.equal(presses.length, 2);
+  for (const label of presses) {
+    assert.equal(label.accessible, false);
+    assert.equal(label.importantForAccessibility, 'no-hide-descendants');
+    assert.equal(label.focusable, false);
+    label.onPress(nativeEvent);
+  }
+  assert.equal(onChange.mock.calls.length, 3);
+  for (const extra of [
+    {isDisabled: true, 'aria-disabled': 'true', disabledMessage: 'Managed by admin'},
+    {'aria-busy': true},
+  ]) {
+    render(extra);
+    assert.equal(switches[0].disabled, true);
+    switches[0].onChange(nativeEvent);
+    for (const label of presses) label.onPress(nativeEvent);
+    assert.equal(onChange.mock.calls.length, 3);
+    if (extra.isDisabled) assert.match(switches[0].accessibilityHint, /Managed by admin/);
+    else assert.equal(switches[0].accessibilityState.busy, true);
+  }
+  render({checked: true, 'aria-labelledby': 'external-label'});
+  assert.equal(switches[0].value, true);
+  assert.equal(switches[0].accessibilityLabelledBy, 'external-label');
+  switches[0].onChange(nativeEvent);
+  assert.equal(onChange.mock.calls.length, 3, 'unchanged native values do not emit changes');
 });

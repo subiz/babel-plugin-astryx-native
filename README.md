@@ -8,7 +8,6 @@ From your app’s root directory, install the plugin with npm.
 
 ```sh
 npm install @subiz/babel-plugin-astryx-native
-npx expo install expo-image
 ```
 
 Install it as an application dependency. Babel emits imports from the package’s native runtime, so Metro needs it when bundling the app.
@@ -49,6 +48,14 @@ module.exports = api => {
 Set the first rule’s `test` to the directory containing your shared screens and their child components. It resolves Astryx imports to package source and translates JSX in standalone files such as SVG icons. The second rule translates the host elements inside Astryx itself. The third resolves Astryx imports in the plugin’s field and layout helpers.
 
 The default Spinner artwork on native uses React Native's ActivityIndicator with the size and color resolved by Astryx.
+
+## Switch on native
+
+Import `Switch` from `@astryxdesign/core/Switch` as usual. The plugin keeps Astryx’s controlled value, `onChange`, cancellable `changeAction`, optimistic loading, label, description, and status logic. On iOS and Android, React Native’s platform switch handles taps, drags, and animation. Labels and descriptions also toggle the control; disabled and busy controls block changes.
+
+Native switches use platform geometry (`sm` scales the control to 80%) and theme track/thumb colors. The loading spinner appears alongside the control. Browser track/thumb CSS and HTML form submission do not apply on native. As with other upstream HTML refs, the input ref stays unattached. `aria-labelledby` is forwarded to React Native’s Android label association; the `label` prop supplies the accessible name on both platforms, with description, status, and disabled reason in the accessibility hint.
+
+The default source demo includes interactive switches, a hidden label, a disabled setting, validation, and an async save.
 
 ## Render an image
 

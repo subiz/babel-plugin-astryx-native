@@ -1,7 +1,8 @@
+import {Switch} from '@astryxdesign/core/Switch';
 import {HStack, VStack} from '@astryxdesign/core/Stack';
 import {RadioList, RadioListItem} from '@astryxdesign/core/RadioList';
 import React, {createContext, useCallback, useContext, useEffect, useState} from 'react';
-import {Modal, Platform, Pressable, Switch as NativeSwitch, View} from 'react-native';
+import {Modal, Platform, Pressable, View} from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import {SelectorSheet} from './selector-sheet';
 import {AttachedFieldStatus, Div, Button, FieldLabel, Inline, Path, Svg, Text, TextInput, useTheme} from './runtime';
@@ -192,36 +193,8 @@ export function DateInput(props) { return <DateTimeField {...props} mode="date"/
 export function TimeInput(props) { return <DateTimeField {...props} mode="time"/>; }
 export function TextArea(props) { return <TextInput {...props} multiline/>; }
 
-// Touch geometry from Astryx Switch. Neutral maps the off track to the emphasized border.
-const switchSizes = {
-  sm: {width: 32, height: 20, on: 16, off: 14},
-  md: {width: 40, height: 24, on: 20, off: 16},
-};
-export function Switch({label, value, onChange, size = 'md', labelPosition = 'end', labelSpacing = 'hug', isDisabled}) {
-  const {tokens} = useTheme();
-  const {width, height, on, off} = switchSizes[size] ?? switchSizes.md;
-  const diameter = value ? on : off;
-  return <Pressable accessibilityRole="switch" accessibilityLabel={label}
-    accessibilityState={{checked: !!value, disabled: !!isDisabled}} disabled={isDisabled}
-    onPress={event => onChange?.(!value, event)} hitSlop={{top: 8, bottom: 8}}
-    style={{flexDirection: labelPosition === 'start' ? 'row-reverse' : 'row', alignItems: 'center',
-      justifyContent: labelSpacing === 'spread' ? 'space-between' : 'flex-start', gap: tokens['--spacing-2']}}>
-    <View style={{width, height, borderRadius: tokens['--radius-full'], overflow: 'hidden',
-      alignItems: 'center', justifyContent: 'center', opacity: isDisabled ? 0.5 : 1}}>
-      {/* Keep native drag handling under the opaque Astryx track. The row owns accessibility. */}
-      <NativeSwitch accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-        value={value} disabled={isDisabled} onValueChange={onChange} style={{position: 'absolute'}}/>
-      <View pointerEvents="none" style={{width, height, borderRadius: tokens['--radius-full'],
-        flexDirection: 'row', alignItems: 'center', justifyContent: value ? 'flex-end' : 'flex-start',
-        paddingHorizontal: (height - diameter) / 2,
-        backgroundColor: tokens[value ? '--color-accent' : '--color-border-emphasized']}}>
-        <View style={{width: diameter, height: diameter, borderRadius: diameter / 2,
-          backgroundColor: tokens['--color-background-surface']}}/>
-      </View>
-    </View>
-    <Text type="label" weight="semibold" color={isDisabled ? 'disabled' : 'primary'} xstyle={{flexShrink: 1}}>{label}</Text>
-  </Pressable>;
-}
+// Compatibility export; behavior comes from the installed Astryx source.
+export {Switch};
 export function Banner({title, description, status = 'info'}) {
   return <VStack padding={3} gap={1} xstyle={{borderRadius: 'var(--radius-element)',
     backgroundColor: 'var(--color-' + status + '-muted)'}}>
