@@ -355,6 +355,44 @@ function nativeModule(file, native, modules = {}) {
   return exports;
 }
 
+test('createTheme initializes at import time and applies scoped variable defaults on native', () => {
+  const React = require('react');
+  const {renderToStaticMarkup} = require('react-dom/server');
+  const source = `
+    import * as stylex from '@stylexjs/stylex';
+    import {createTheme} from '@stylexjs/stylex';
+    export const colors = stylex.defineVars({
+      '--accent': 'light-dark(rgba(1, 2, 3, 1), #fff)',
+      foreground: 'var(--accent)',
+    });
+    export const defaults = stylex.createTheme(colors, {});
+    export const custom = createTheme(colors, {'--accent': '#123'});
+  `;
+  for (const platform of ['ios', 'android']) {
+    const native = {useColorScheme: () => 'light', StyleSheet: {flatten: value => value}};
+    const runtime = nativeModule('plugin/runtime.jsx', native);
+    const {code} = transformSync(source, {filename: 'demo/Card.jsx', caller: {name: 'metro', platform}});
+    const fixture = {};
+    require('node:vm').compileFunction(code, ['exports', 'require'])(fixture, id =>
+      id === '@subiz/babel-plugin-astryx-native/runtime' ? runtime : require(id));
+    function Label({styles}) {
+      return runtime.useStyles(runtime.stylex.props(...styles, {color: fixture.colors.foreground}).style).text.color;
+    }
+    const render = (scheme, ...styles) => renderToStaticMarkup(React.createElement(runtime.ThemeProvider,
+      {scheme}, React.createElement(Label, {styles})));
+    assert.equal(renderToStaticMarkup(React.createElement(Label, {styles: []})), 'rgba(1, 2, 3, 1)');
+    assert.equal(render('dark'), '#fff');
+    assert.equal(render('dark', {'--unrelated': '1px'}), '#fff');
+    const tokens = {dark: {'--accent': '#456'}};
+    assert.equal(renderToStaticMarkup(React.createElement(runtime.ThemeProvider, {scheme: 'dark', tokens},
+      React.createElement(Label, {styles: []}))), '#456');
+    assert.equal(render('light', fixture.defaults), 'rgba(1, 2, 3, 1)');
+    assert.equal(render('dark', fixture.defaults), '#fff');
+    assert.equal(render('dark', fixture.defaults, fixture.custom), '#123');
+    assert.equal(render('dark', fixture.custom, fixture.defaults), '#fff');
+  }
+});
+
 test('img JSX renders Expo Image in both native host modes', () => {
   const {renderToStaticMarkup} = require('react-dom/server');
   const fixture = 'export const picture = props => <img {...props}/>';
@@ -437,6 +475,7 @@ test('native presses, input values and layout reach the caller directly', t => {
 });
 
 test('inline links stay inside the native text flow and forward presses', t => {
+  const React = require('react');
   const {renderToStaticMarkup} = require('react-dom/server');
   const captured = new Map();
   const capture = name => props => {
@@ -451,12 +490,14 @@ test('inline links stay inside the native text flow and forward presses', t => {
   const media = nativeModule('plugin/media.js', native);
   const {createSourceElement: host} = nativeModule('plugin/dom.jsx', native, {'./runtime': runtime, './media': media});
   const onClick = t.mock.fn();
+  const navigate = t.mock.fn();
   const style = {display: 'inline', color: '#0066ff'};
-  const markup = renderToStaticMarkup(host('div', null,
+  const paragraph = host('div', null,
     host('span', null, 'Read ', host('button', {id: 'terms', className: 'astryx-link custom', style, onClick},
       host('span', null, 'the terms')), ' and ',
-    host('a', {id: 'privacy', style, onClick}, 'the privacy policy'), '.'),
-    host('button', {id: 'standalone', className: 'astryx-link', style, onClick}, 'Learn more')));
+    host('a', {id: 'privacy', href: '/privacy', style: {color: '#0066ff'}, onClick}, 'the privacy policy'), '.'),
+    host('button', {id: 'standalone', className: 'astryx-link', style, onClick}, 'Learn more'));
+  const markup = renderToStaticMarkup(React.createElement(runtime.RelativeLinkHandler.Provider, {value: navigate}, paragraph));
   assert.match(markup, /Read the terms and the privacy policy\./);
   for (const id of ['terms', 'privacy']) {
     const {name, props} = captured.get(id);
@@ -466,7 +507,41 @@ test('inline links stay inside the native text flow and forward presses', t => {
     props.onPress({currentTarget: id, stopPropagation() {}});
   }
   assert.equal(captured.get('standalone').name, 'Pressable');
+  assert.deepEqual(navigate.mock.calls.map(call => call.arguments), [['/privacy']]);
   assert.deepEqual(onClick.mock.calls.map(({arguments: args}) => args[0].currentTarget), ['terms', 'privacy']);
+});
+
+test('native anchors dispatch relative hrefs to the app and absolute URLs to Linking', t => {
+  const React = require('react');
+  const {renderToStaticMarkup} = require('react-dom/server');
+  const openURL = t.mock.fn(async () => {});
+  const navigate = t.mock.fn();
+  let onPress;
+  const viewport = {width: 380, height: 800};
+  const native = {I18nManager: {}, Platform: {OS: 'ios'}, Linking: {openURL},
+    Pressable: props => { onPress = props.onPress; return null; },
+    useWindowDimensions: () => viewport, StyleSheet: {flatten: style => style}, useColorScheme: () => 'light'};
+  const runtime = nativeModule('plugin/runtime.jsx', native);
+  const media = nativeModule('plugin/media.js', native);
+  const {createHostElement: host} = nativeModule('plugin/dom.jsx', native, {'./runtime': runtime, './media': media});
+  function press(href, props, handler = navigate) {
+    const link = host('a', {href, ...props}, 'Read');
+    renderToStaticMarkup(handler ? React.createElement(runtime.RelativeLinkHandler.Provider, {value: handler}, link) : link);
+    onPress({stopPropagation() {}, preventDefault() { this.defaultPrevented = true; }});
+  }
+  const relative = ['/docs', '../help', '?page=2', '#terms', '//example.org/path'];
+  for (const href of relative) press(href);
+  const absolute = ['https://example.org/docs', 'mailto:help@example.org', 'demo+app://docs'];
+  for (const href of absolute) press(href);
+  for (const href of ['/docs', absolute[0]]) {
+    press(href, {onClick: event => event.preventDefault()});
+    press(href, {'aria-disabled': true});
+  }
+  const warning = t.mock.method(console, 'warn', () => {});
+  press('/docs', {}, null);
+  assert.match(warning.mock.calls[0].arguments[0], /RelativeLinkHandler/);
+  assert.deepEqual(navigate.mock.calls.map(call => call.arguments[0]), relative);
+  assert.deepEqual(openURL.mock.calls.map(call => call.arguments[0]), absolute);
 });
 
 test('media listeners follow native dimensions and release subscriptions', t => {

@@ -1,3 +1,16 @@
+export function splitCSSArguments(input) {
+  const args = [];
+  let depth = 0, start = 0;
+  for (let i = 0; i < input.length; i++) {
+    const c = input[i];
+    if (c === '(') depth++;
+    if (c === ')') depth--;
+    if (!depth && c === ',') { args.push(input.slice(start, i).trim()); start = i + 1; }
+  }
+  args.push(input.slice(start).trim());
+  return args;
+}
+
 // CSS length arithmetic used by layout and form controls. Percentages stay
 // with Yoga unless the caller knows the dimension they are relative to.
 export function cssLength(expression, vars, units, seen = new Set()) {
@@ -21,15 +34,7 @@ export function cssLength(expression, vars, units, seen = new Set()) {
   }
   const fn = /^(var|calc|min|max|clamp|env)\((.*)\)$/.exec(input);
   if (!fn) return;
-  const args = [];
-  let depth = 0, start = 0;
-  for (let i = 0; i < fn[2].length; i++) {
-    const c = fn[2][i];
-    if (c === '(') depth++;
-    if (c === ')') depth--;
-    if (!depth && c === ',') { args.push(fn[2].slice(start, i).trim()); start = i + 1; }
-  }
-  args.push(fn[2].slice(start).trim());
+  const args = splitCSSArguments(fn[2]);
   const resolve = value => cssLength(value, vars, units, seen);
   if (fn[1] === 'var') {
     const name = args[0];
@@ -40,7 +45,7 @@ export function cssLength(expression, vars, units, seen = new Set()) {
   if (fn[1] === 'calc') {
     // Scan right-to-left, first for addition/subtraction, then multiplication.
     for (const ops of ['+-', '*/']) {
-      depth = 0;
+      let depth = 0;
       for (let i = args[0].length - 1; i > 0; i--) {
         const c = args[0][i];
         if (c === ')') depth++;

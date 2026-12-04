@@ -12,7 +12,7 @@ npm install @subiz/babel-plugin-astryx-native
 
 Install it as an application dependency. Babel emits imports from the package’s native runtime, so Metro needs it when bundling the app.
 
-Install `@astryxdesign/core` with its `source` exports (the demo uses `0.7.17`). The plugin expects Babel 7, React 19+, React Native `>=0.83 <1`, `react-native-svg` 15.x, and `@react-native-community/datetimepicker` `^9.2.1`. [Package manifest](plugin/package.json)
+Install `@astryxdesign/core` with its `source` exports (the demo uses `0.7.18`). The plugin expects Babel `^7.29.16`, React 19+, React Native `>=0.83 <1`, `react-native-svg` 15.x, and `@react-native-community/datetimepicker` `^9.2.1`. [Package manifest](package.json)
 
 ## Configure Babel for iOS and Android
 
@@ -48,6 +48,22 @@ module.exports = api => {
 Set the first rule’s `test` to the directory containing your shared screens and their child components. It resolves Astryx imports to package source and translates JSX in standalone files such as SVG icons. The second rule translates the host elements inside Astryx itself. The third resolves Astryx imports in the plugin’s field and layout helpers.
 
 The default Spinner artwork on native uses React Native's ActivityIndicator with the size and color resolved by Astryx.
+
+## Link navigation on native
+
+Absolute hrefs open through React Native’s `Linking`. For relative hrefs such as `/docs`, `../help`, or `#terms`, pass your app’s navigation function through `RelativeLinkHandler`. The callback receives the href and can resolve it against the current route. Without a handler, tapping a relative link leaves the current screen in place and logs a warning once.
+
+```jsx
+import {RelativeLinkHandler} from '@subiz/babel-plugin-astryx-native/runtime'
+
+function App({navigate}) {
+  return (
+    <RelativeLinkHandler.Provider value={navigate}>
+      <SharedScreen />
+    </RelativeLinkHandler.Provider>
+  )
+}
+```
 
 ## Switch on native
 

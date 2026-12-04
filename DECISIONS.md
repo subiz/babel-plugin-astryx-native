@@ -17,3 +17,9 @@ The plugin must not build or maintain a DOM tree. Use native layout events for m
 The native runtime owns rendering that requires a native component or library. The default spinner uses React Native's ActivityIndicator. The plugin and runtime do not depend on React Strict DOM or a consuming app's components.
 
 Sheets and dialogs use React Native Modal because mobile owns their presentation and back-button handling. Toasts use the native toast provider and screen reader announcements use AccessibilityInfo. The upstream callers still own their open state and content.
+
+## 3. Link is for text, not complex layout
+
+The native Astryx Link contract supports text and inline typography. Complex children such as stacks, avatars, cards, or compound rows are outside this contract, even if they render successfully on the web. This is a project support boundary, not a restriction of HTML anchors.
+
+Do not add automatic text/layout discovery, switch native host types after mounting, or add a layout mode to Link to accommodate these compositions. Discovering an opaque child component's layout after mounting introduces remounts that can reset state and rerun effects. Keep upstream Link behavior and focus native support on text flow, typography, accessibility, and navigation. Changes to Text conversion must not expand Link's content contract.

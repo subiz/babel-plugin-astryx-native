@@ -1,8 +1,8 @@
 import React, {createContext, useContext, useLayoutEffect, useMemo, useRef, useState} from 'react';
-import {I18nManager, Platform, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View} from 'react-native';
+import {I18nManager, Linking, Platform, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View} from 'react-native';
 import {cssLength} from './length.mjs';
 import * as SVG from 'react-native-svg';
-import {Theme, Typography, HtmlHostContext, useStyles, fontStyle, renderImage, textChildren, valueOf} from './runtime';
+import {Theme, Typography, HtmlHostContext, RelativeLinkHandler, useStyles, fontStyle, renderImage, textChildren, valueOf} from './runtime';
 import {matchesNativeMedia} from './media';
 import {ChoiceFieldContext, changeChoice as changeFieldChoice} from './controls';
 export {nativeWindow} from './media';
@@ -198,9 +198,11 @@ function HorizontalScroller({ref, onLayout, children, ...props}) {
 
 function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ...props}) {
   const choice = useContext(ChoiceFieldContext);
+  const navigateRelative = useContext(RelativeLinkHandler);
   const insideText = useContext(InText);
   const parentStyle = useContext(ParentStyle);
   const flat = nativeStyle(style, parentStyle);
+  if (tag === 'a') flat.display ??= 'inline';
   if (flat.insetInline != null) { flat.left ??= flat.insetInline; flat.right ??= flat.insetInline; }
   if (flat.insetBlock != null) { flat.top ??= flat.insetBlock; flat.bottom ??= flat.insetBlock; }
   if (flat.inset != null) {
@@ -285,6 +287,8 @@ function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ..
   }
   const size = fontStyle(text, theme.fonts);
   const textStyle = {includeFontPadding: false, ...size};
+  const href = tag === 'a' && typeof props.href === 'string' ? props.href.trim() : '';
+  const isAnchor = href.length > 0;
   const isButton = tag === 'button' || (tag === 'input' && ['checkbox', 'radio'].includes(props.type));
   const isChoiceInput = tag === 'input' && isButton;
   const disabled = !!props.disabled || props['aria-disabled'] === true || props['aria-disabled'] === 'true';
@@ -304,6 +308,13 @@ function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ..
       get defaultPrevented() { return event.defaultPrevented; },
       preventDefault() { event.preventDefault(); }, stopPropagation() { event.stopPropagation(); }};
     activate?.(click);
+    if (isAnchor && !event.defaultPrevented) {
+      if (/^[a-z][a-z\d+.-]*:/i.test(href)) {
+        Linking.openURL(href).catch(error => console.warn('Unable to open link', error));
+      } else {
+        navigateRelative(href);
+      }
+    }
   };
   const choiceLabel = choice && (props.htmlFor === choice.id || props.id && props.id === choice.descriptionID);
   const selected = props['aria-current'] === 'true' || props['aria-current'] === true || props['aria-selected'] === true;
@@ -347,11 +358,11 @@ function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ..
         props.onChange?.(event);
         props.onInput?.(event);
       }}/>;
-  } else if (insideText && flat.display === 'inline' && (tag === 'a' || tag === 'button') && (isButton || props.onClick)) {
+  } else if (insideText && flat.display === 'inline' && (tag === 'a' || tag === 'button') && (isButton || props.onClick || isAnchor)) {
     // Astryx Link renders a button when the caller provides onClick without href.
     const isLink = tag === 'a' || props.role === 'link' || props.className?.split(/\s+/).includes('astryx-link');
     view = <Text {...native} style={textStyle} accessibilityRole={isLink ? 'link' : 'button'}
-      accessibilityState={{disabled}} onPress={!disabled && props.onClick ? press : undefined}>
+      accessibilityState={{disabled}} onPress={!disabled && (props.onClick || isAnchor) ? press : undefined}>
       <InText.Provider value>{children}</InText.Provider>
     </Text>;
   } else if (choiceLabel) {
@@ -363,9 +374,9 @@ function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ..
       onPress={event => { event.stopPropagation(); changeFieldChoice(choice, !choice.checked, event); }}>
       <Typography.Provider value={text}>{textChildren(children)}</Typography.Provider>
     </Pressable>;
-  } else if (isButton || props.onClick) {
+  } else if (isButton || props.onClick || isAnchor) {
     const tab = props['data-tab-value'] != null;
-    const role = isChoiceInput ? props.type : ['checkbox', 'radio', 'switch'].includes(props.role) ? props.role : tab ? 'tab' : 'button';
+    const role = isAnchor || props.role === 'link' ? 'link' : isChoiceInput ? props.type : ['checkbox', 'radio', 'switch'].includes(props.role) ? props.role : tab ? 'tab' : 'button';
     const fieldWrapper = !isButton && (containsTextEntry(children) || !!choice);
     const controlProps = {...native, disabled, onPress: press, style: box, accessible: fieldWrapper ? false : undefined, accessibilityRole: fieldWrapper ? undefined : role,
       accessibilityState: {disabled, selected: tab ? selected : undefined, checked: props.checked ?? props['aria-checked']},

@@ -3,7 +3,7 @@ import {ActivityIndicator, I18nManager, Pressable, ScrollView, StyleSheet, Text,
 import NativeSvg, {Circle, Path} from 'react-native-svg';
 import {Image} from 'expo-image';
 import neutral from './neutral.json';
-import {cssLength} from './length.mjs';
+import {cssLength, splitCSSArguments} from './length.mjs';
 import {buttonPressHandler, focusNextInput} from './form.mjs';
 
 export {Circle, Path};
@@ -16,6 +16,7 @@ export function createNativeElement(type, ...args) {
 }
 
 export const Theme = createContext(null);
+export const RelativeLinkHandler = createContext(() => warn('Provide a RelativeLinkHandler to navigate to relative hrefs on native.'));
 const Form = createContext(null);
 export const Typography = createContext({});
 const warned = new Set();
@@ -36,25 +37,60 @@ function warn(message) {
   console.warn('[astryx-native] ' + message);
 }
 
+// Keep root declarations live for variable groups imported after a tree mounts.
+const rootDefaults = {light: Object.create(null), dark: Object.create(null)};
+function withRootDefaults(tokens, mode) {
+  return Object.assign(Object.create(rootDefaults[mode === 'dark' ? 'dark' : 'light']), tokens);
+}
+const neutralTokens = {light: withRootDefaults(neutral.light, 'light'), dark: withRootDefaults(neutral.dark, 'dark')};
+
+function variableForMode(raw, mode) {
+  const colors = typeof raw === 'string' && /^light-dark\((.*)\)$/.exec(raw);
+  return colors ? splitCSSArguments(colors[1])[mode === 'dark' ? 1 : 0] : raw;
+}
+
 export function ThemeProvider({tokens = neutral, scheme, fonts = {}, children}) {
   const system = useColorScheme();
   const mode = scheme ?? system ?? 'light';
-  return <Theme.Provider value={{tokens: tokens[mode] ?? tokens.light, mode, fonts}}>{children}</Theme.Provider>;
+  const palette = tokens[mode] ?? tokens.light;
+  const scopedTokens = React.useMemo(() => withRootDefaults(palette, mode), [palette, mode]);
+  return <Theme.Provider value={{tokens: scopedTokens, mode, fonts}}>{children}</Theme.Provider>;
 }
 
 export function useTheme() {
   const theme = useContext(Theme);
   const system = useColorScheme();
-  return theme ?? {mode: system ?? 'light', tokens: neutral[system] ?? neutral.light, fonts: {}};
+  return theme ?? {mode: system ?? 'light', tokens: neutralTokens[system] ?? neutralTokens.light, fonts: {}};
 }
 
 export const create = definitions => definitions;
 export const props = (...styles) => ({style: Object.assign({}, ...styles.flat(Infinity)
   .filter(value => value && typeof value === 'object'))});
-export const defineVars = defaults => Object.fromEntries(Object.keys(defaults).map(name => [name, 'var(' + name + ')']));
+const variableDefaults = new WeakMap();
+let nextVariableGroup = 0;
+
+export function defineVars(defaults) {
+  const group = nextVariableGroup++;
+  const variables = {};
+  for (const key of Object.keys(defaults)) {
+    const name = key.startsWith('--') ? key : `--astryx-${group}-${key}`;
+    variables[key] = `var(${name})`;
+    rootDefaults.light[name] = variableForMode(defaults[key], 'light');
+    rootDefaults.dark[name] = variableForMode(defaults[key], 'dark');
+  }
+  variableDefaults.set(variables, defaults);
+  return variables;
+}
+
+export function createTheme(variables, overrides) {
+  // Applying a StyleX theme also installs its variable group's defaults.
+  const defaults = variableDefaults.get(variables);
+  return Object.fromEntries(Object.entries(variables).map(([key, reference]) =>
+    [reference.slice(4, -1), Object.hasOwn(overrides, key) ? overrides[key] : defaults[key]]));
+}
 const when = Object.fromEntries(['ancestor', 'descendant', 'siblingBefore', 'siblingAfter'].map(relation =>
   [relation, () => ':unsupported']));
-export const stylex = {create, props, defineVars, when, defaultMarker: () => null,
+export const stylex = {create, props, defineVars, createTheme, when, defaultMarker: () => null,
   defineMarker: () => null, defineConsts: create, types: {number: Number},
   firstThatWorks: (...values) => values[0], keyframes: () => 'none'};
 
@@ -92,8 +128,12 @@ export function useStyles(style, children, parentStyle) {
   const centeredCell = (flat.display === 'grid' || flat.display === 'inline-grid')
     && flat.placeItems === 'center' && Children.count(children) === 1
     && !Object.keys(flat).some(key => key.startsWith('grid'));
-  const local = Object.fromEntries(Object.entries(flat).filter(([key]) => key.startsWith('--')));
-  const tokens = Object.keys(local).length ? {...theme.tokens, ...local} : theme.tokens;
+  const local = {};
+  for (const [key, raw] of Object.entries(flat)) {
+    if (!key.startsWith('--')) continue;
+    local[key] = variableForMode(raw, theme.mode);
+  }
+  const tokens = Object.keys(local).length ? Object.assign(withRootDefaults(theme.tokens, theme.mode), local) : theme.tokens;
   const box = {}, text = {...inherited}, expansion = {};
   for (const [key, raw] of Object.entries(flat)) {
     if (key.startsWith('--') || raw == null) continue;
