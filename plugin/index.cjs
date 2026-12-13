@@ -134,6 +134,15 @@ module.exports = function astryxNative(babel) {
             },
             CallExpression(path) {
               const callee = path.get('callee');
+              // Astryx loads presentations on demand (bottom sheets, tooltips). A native app ships one bundle, and
+              // Metro's split loading of these chunks fails in a dev client: require them from the main bundle.
+              if (state.opts.astryxSource && callee.isImport() && path.node.arguments.length === 1 &&
+                  t.isStringLiteral(path.node.arguments[0])) {
+                path.replaceWith(t.callExpression(t.memberExpression(t.callExpression(
+                  t.memberExpression(t.identifier('Promise'), t.identifier('resolve')), []), t.identifier('then')),
+                [t.arrowFunctionExpression([], t.callExpression(t.identifier('require'), [path.node.arguments[0]]))]));
+                return;
+              }
               const fromReactDefault = callee.isMemberExpression()
                 && (callee.get('object').referencesImport('react', 'default') || callee.get('object').referencesImport('react', '*'))
                 && t.isStringLiteral(callee.toComputedKey(), {value: 'createElement'});

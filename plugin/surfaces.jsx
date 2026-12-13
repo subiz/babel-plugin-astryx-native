@@ -44,6 +44,13 @@ export function useAnnounceRenderedText(ref, shown, occasion, {fallbackText, ski
   }, [shown, occasion, fallbackText, skipFirstRender, speak, politeness]);
 }
 
+// Astryx resolves 'adaptive' to its bottom sheet on a compact touch screen and keeps 'popover' anchored to the
+// trigger. Native views have no anchored top layer, so every presentation that can be a sheet becomes one; callers
+// without a sheet form (a DropdownMenu without `items`) keep their popover path.
+export function useAdaptivePresentation(presentation) {
+  return presentation === 'popover' || presentation === 'adaptive' ? 'bottom-sheet' : presentation;
+}
+
 export function useThemeName() { return 'neutral'; }
 export function useTheme() {
   const {mode, tokens} = useNativeTheme();

@@ -252,6 +252,41 @@ function HorizontalScroller({ref, onLayout, children, ...props}) {
   </ScrollView>;
 }
 
+// Upstream handlers test the pressed element with Element.matches (DropdownMenu's sheet trigger asks
+// ':disabled, [aria-disabled="true"]'). A native view has no selectors: answer the simple ones from the host's own
+// props, and anything else as not matching. The native target stays reachable for its own methods.
+function selectorMatches(selector, props, disabled) {
+  return selector.split(',').some(part => {
+    const test = part.trim();
+    if (test === ':disabled') return disabled;
+    if (test === ':enabled') return !disabled;
+    const attribute = /^\[([\w-]+)(?:=(["']?)(.*)\2)?\]$/.exec(test);
+    if (!attribute) return false;
+    const value = props[attribute[1]];
+    if (attribute[3] == null) return value != null && value !== false;
+    return value != null && String(value) === attribute[3];
+  });
+}
+function matchableTarget(target, props, disabled) {
+  if (!target || typeof target !== 'object' || typeof target.matches === 'function') return target;
+  return new Proxy(target, {get(object, key) {
+    if (key === 'matches') return selector => selectorMatches(String(selector), props, disabled);
+    const value = Reflect.get(object, key);
+    return typeof value === 'function' ? value.bind(object) : value;
+  }});
+}
+
+// Whether a host's content is one element and no text of its own. Context providers and fragments pass their
+// children through, so a span around <Context value>{'text'}</Context> (Astryx Text's clamp context) still holds text.
+function soleElement(children) {
+  const items = React.Children.toArray(children).filter(child => typeof child !== 'string' || child.trim() !== '');
+  if (items.length !== 1 || !React.isValidElement(items[0])) return false;
+  const {type, props} = items[0];
+  const passesThrough = type === React.Fragment || type?.$$typeof === Symbol.for('react.context') ||
+    type?.$$typeof === Symbol.for('react.provider') || type?.$$typeof === Symbol.for('react.consumer');
+  return passesThrough ? soleElement(props.children) : true;
+}
+
 function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ...props}) {
   const choice = useContext(ChoiceFieldContext);
   const navigateRelative = useContext(RelativeLinkHandler);
@@ -265,6 +300,10 @@ function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ..
     for (const edge of ['top', 'right', 'bottom', 'left']) flat[edge] ??= flat.inset;
   }
   if (flat.flexDirection == null && ['flex','inline-flex'].includes(flat.display)) flat.flexDirection = 'row';
+  // Line clamps: one line for an ellipsis, -webkit-line-clamp lines for a clamped box.
+  const lineClamp = flat.textOverflow === 'ellipsis' ? 1 : Number(flat.WebkitLineClamp) > 0 ? Number(flat.WebkitLineClamp) : undefined;
+  delete flat.WebkitLineClamp;
+  delete flat.WebkitBoxOrient;
   const {theme, text, box, expansion} = useStyles(flat, children, parentStyle);
   const isFlexContainer = box.display === 'flex' || box.display === 'inline-flex';
   // CSS ignores whitespace-only anonymous flex items. Yoga would otherwise
@@ -361,14 +400,7 @@ function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ..
     event.stopPropagation();
     if (disabled) return;
     // Pressability already chose the innermost control, including a tap on its label.
-    // Upstream reads the pressed control as a DOM element (`currentTarget.matches(...)`); answer from its props.
-    let target = event.currentTarget;
-    if (target !== null && typeof target === 'object' && (typeof target.matches !== 'function' || target.matches.fromHost)) {
-      const matches = selectors => hostMatches(tag, props, selectors);
-      matches.fromHost = true;
-      if (Object.isExtensible(target)) Object.defineProperty(target, 'matches', {configurable: true, value: matches});
-      else target = Object.create(target, {matches: {value: matches}});
-    }
+    const target = matchableTarget(event.currentTarget, props, disabled);
     const click = {type: 'click', button: 0, target, currentTarget: target, nativeEvent: event.nativeEvent,
       get defaultPrevented() { return event.defaultPrevented; },
       preventDefault() { event.preventDefault(); }, stopPropagation() { event.stopPropagation(); }};
@@ -447,9 +479,15 @@ function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ..
     else if (props['data-pressable-container'] === 'true') view = <ChoiceContainer {...controlProps}/>;
     else if (tab) view = <TabPressable {...controlProps} selected={selected}/>;
     else view = <Pressable {...controlProps}/>;
+  } else if (inline.has(tag) && !insideText && lineClamp == null && flat.display !== 'contents' && soleElement(children)) {
+    // An inline box around one element (a label slot around a caller's Text) holds no text run of its own. As a
+    // native Text it would make the element a nested Text, which drops its own numberOfLines; CSS lays a block
+    // inside an inline out as its own block, so a View keeps the child's clamp. Text styles still flow through
+    // Typography.
+    view = <View {...native} style={box}>{children}</View>;
   } else if (inline.has(tag) && flat.display !== 'contents' && children != null && (insideText || !isFlexContainer
       && !(tag === 'span' && box.flexGrow && ['flex','inline-flex'].includes(parentStyle.display)))) {
-    view = <Text {...native} style={[box,textStyle]} numberOfLines={flat.textOverflow === 'ellipsis' ? 1 : undefined}>
+    view = <Text {...native} style={[box,textStyle]} numberOfLines={insideText ? undefined : lineClamp}>
       <InText.Provider value>{children}</InText.Provider></Text>;
   } else {
 

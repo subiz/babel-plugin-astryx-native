@@ -66,6 +66,8 @@ const nativeSurfaces = new Map([
   ['Toast/useToast', 'useToast'],
   ['hooks/useAnnounce', 'useAnnounce'],
   ['hooks/useAnnounceRenderedText', 'useAnnounceRenderedText'],
+  // Anchored popovers have no native presentation: menus and popovers open as Astryx's own bottom sheet.
+  ['hooks/useAdaptivePresentation', 'useAdaptivePresentation'],
 ]);
 
 // Where a surface's native version lives, when not in surfaces.jsx: the clickable container reads presses, which

@@ -625,6 +625,96 @@ test('a percentage height fills a parent sized by its aspect ratio', () => {
   assert.equal(style('content').height, undefined);
 });
 
+test('clamped text keeps its line count on native, also inside an inline slot', () => {
+  const React = require('react');
+  const {renderToStaticMarkup} = require('react-dom/server');
+  const captured = new Map();
+  const capture = name => props => {
+    if (props.nativeID) captured.set(props.nativeID, {name, props});
+    return props.children;
+  };
+  const viewport = {width: 380, height: 800};
+  const native = {View: capture('View'), Text: capture('Text'), Pressable: capture('Pressable'),
+    I18nManager: {}, Platform: {OS: 'ios'}, Dimensions: {get: () => viewport},
+    useWindowDimensions: () => viewport, StyleSheet: {flatten: style => style}, useColorScheme: () => 'light'};
+  const runtime = nativeModule('plugin/runtime.jsx', native);
+  const media = nativeModule('plugin/media.js', native);
+  const {createSourceElement: host} = nativeModule('plugin/dom.jsx', native, {'./runtime': runtime, './media': media});
+  const single = {display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'};
+  const multi = {display: '-webkit-box', overflow: 'hidden', WebkitBoxOrient: 'vertical', WebkitLineClamp: 3};
+  const Clamp = React.createContext(false);
+  renderToStaticMarkup(host('div', null,
+    // An Item label slot around a caller's Text with maxLines={1}.
+    host('span', {id: 'slot'}, host('span', {id: 'title', style: single}, 'A long task title')),
+    host('span', {id: 'clamped', style: multi}, 'Three lines at most'),
+    // Mixed inline content stays one text flow.
+    host('span', {id: 'flow'}, 'Read ', host('b', {id: 'bold'}, 'this'), '.'),
+    // Text behind a context provider (Astryx Text's clamp context) is still the span's own text.
+    host('span', {id: 'provided'}, React.createElement(Clamp, {value: true}, '20/12'))));
+  assert.equal(captured.get('slot').name, 'View');
+  assert.equal(captured.get('title').name, 'Text');
+  assert.equal(captured.get('title').props.numberOfLines, 1);
+  assert.equal(captured.get('clamped').props.numberOfLines, 3);
+  assert.equal(captured.get('flow').name, 'Text');
+  assert.equal(captured.get('bold').name, 'Text');
+  assert.equal(captured.get('bold').props.numberOfLines, undefined);
+  assert.equal(captured.get('provided').name, 'Text');
+});
+
+test('anchored presentations open as the Astryx bottom sheet on native', () => {
+  const path = require('node:path');
+  const {packageSource} = require('./source.cjs');
+  const filename = path.resolve('demo', path.dirname(packageSource('./DropdownMenu', path.resolve('demo/App.jsx'))), 'DropdownMenu.tsx');
+  const {code} = transformSync("import {useAdaptivePresentation} from '../hooks/useAdaptivePresentation';", {
+    configFile: false, babelrc: false, filename,
+    plugins: [[require('./index.cjs'), {astryxSource: true, domHosts: true, transformJSX: true}]],
+  });
+  assert.match(code, /from ['"]@subiz\/babel-plugin-astryx-native\/surfaces['"]/);
+  // The sheet itself loads from the main bundle, not a split chunk.
+  const lazy = transformSync("const loadSheet = async () => import('./MenuBottomSheet');", {
+    configFile: false, babelrc: false, filename,
+    plugins: [[require('./index.cjs'), {astryxSource: true, domHosts: true, transformJSX: true}]],
+  }).code;
+  assert.match(lazy, /Promise\.resolve\(\)\.then\(\(\) => require\(['"]\.\/MenuBottomSheet['"]\)\)/);
+  assert.doesNotMatch(lazy, /import\(/);
+  const native = {AccessibilityInfo: {}, Modal: () => null, Pressable: () => null, SafeAreaView: () => null,
+    ScrollView: () => null, View: () => null};
+  const {useAdaptivePresentation} = nativeModule('plugin/surfaces.jsx', native, {
+    './runtime': {useTheme: () => ({tokens: {}})}, './layout': {ToastProvider: () => null, useToast: () => null},
+  });
+  assert.equal(useAdaptivePresentation('popover'), 'bottom-sheet');
+  assert.equal(useAdaptivePresentation('adaptive'), 'bottom-sheet');
+  assert.equal(useAdaptivePresentation('bottom-sheet'), 'bottom-sheet');
+});
+
+test('pressed hosts answer simple selector tests from their props', t => {
+  const React = require('react');
+  const {renderToStaticMarkup} = require('react-dom/server');
+  const captured = new Map();
+  const capture = name => props => {
+    if (props.nativeID) captured.set(props.nativeID, {name, props});
+    return props.children;
+  };
+  const viewport = {width: 380, height: 800};
+  const native = {View: capture('View'), Text: capture('Text'), Pressable: capture('Pressable'),
+    I18nManager: {}, Platform: {OS: 'ios'}, Dimensions: {get: () => viewport},
+    useWindowDimensions: () => viewport, StyleSheet: {flatten: style => style}, useColorScheme: () => 'light'};
+  const runtime = nativeModule('plugin/runtime.jsx', native);
+  const media = nativeModule('plugin/media.js', native);
+  const {createSourceElement: host} = nativeModule('plugin/dom.jsx', native, {'./runtime': runtime, './media': media});
+  const answers = [];
+  const onClick = event => answers.push([
+    event.currentTarget.matches(':disabled, [aria-disabled="true"]'),
+    event.currentTarget.matches('[aria-haspopup="menu"]'),
+    event.currentTarget.measure(),
+  ]);
+  renderToStaticMarkup(host('div', null,
+    host('button', {id: 'trigger', 'aria-haspopup': 'menu', onClick}, 'Status')));
+  const node = {measure() { return this === node ? 'native' : 'detached'; }};
+  captured.get('trigger').props.onPress({currentTarget: node, stopPropagation() {}});
+  assert.deepEqual(answers, [[false, true, 'native']]);
+});
+
 test('native anchors dispatch relative hrefs to the app and absolute URLs to Linking', t => {
   const React = require('react');
   const {renderToStaticMarkup} = require('react-dom/server');
