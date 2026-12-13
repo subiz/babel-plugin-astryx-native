@@ -661,6 +661,82 @@ test('clamped text keeps its line count on native, also inside an inline slot', 
   assert.equal(captured.get('provided').name, 'Text');
 });
 
+// surfaces.jsx with React Native, the safe area and @gorhom/bottom-sheet stubbed; `captured` holds the last props
+// of each stub by name.
+function surfacesModule() {
+  const React = require('react');
+  const captured = {};
+  const stub = name => props => {
+    captured[name] = props;
+    return React.createElement(React.Fragment, null, props.children);
+  };
+  const native = {AccessibilityInfo: {}, Modal: stub('Modal'), Pressable: stub('Pressable'),
+    SafeAreaView: stub('SafeAreaView'), ScrollView: stub('ScrollView'), View: stub('View'),
+    useWindowDimensions: () => ({width: 390, height: 800})};
+  const gorhom = {__esModule: true, default: stub('Sheet'), BottomSheetBackdrop: stub('Backdrop'),
+    BottomSheetScrollView: stub('SheetScroll')};
+  const module = nativeModule('plugin/surfaces.jsx', native, {
+    './runtime': {useTheme: () => ({tokens: {'--color-background-surface': '#fff', '--radius-container': 16,
+      '--spacing-4': 16, '--color-border': '#ddd'}})},
+    './layout': {ToastProvider: () => null, useToast: () => null},
+    '@gorhom/bottom-sheet': gorhom,
+    'react-native-gesture-handler': {GestureHandlerRootView: stub('GestureRoot')},
+    'react-native-safe-area-context': {useSafeAreaInsets: () => ({top: 47, bottom: 34, left: 0, right: 0})},
+    './sheet-scale': nativeModule('plugin/sheet-scale.jsx', native),
+  });
+  return {module, captured};
+}
+
+test('Astryx BottomSheet opens as a gorhom sheet over the whole screen on native', () => {
+  const React = require('react');
+  const {renderToStaticMarkup} = require('react-dom/server');
+  const {module: {BottomSheet}, captured} = surfacesModule();
+  const onOpenChange = () => {};
+  assert.equal(renderToStaticMarkup(React.createElement(BottomSheet, {isOpen: false, onOpenChange, label: 'Menu'}, 'x')), '');
+  const markup = renderToStaticMarkup(React.createElement(BottomSheet,
+    {isOpen: true, onOpenChange, label: 'Menu', height: 'hug'}, 'Cần làm'));
+  assert.match(markup, /Cần làm/);
+  assert.equal(captured.Modal.animationType, 'none');
+  assert.equal(captured.Sheet.enablePanDownToClose, true);
+  assert.equal(captured.Sheet.enableDynamicSizing, true);
+  assert.equal(captured.Sheet.maxDynamicContentSize, 720);
+  assert.equal(captured.Sheet.backgroundStyle.borderTopLeftRadius, 16);
+  assert.equal(typeof captured.Sheet.backdropComponent, 'function');
+  assert.deepEqual(captured.SheetScroll.contentContainerStyle, {paddingHorizontal: 16, paddingTop: 16, paddingBottom: 50});
+  assert.equal(captured.SheetScroll.accessibilityLabel, 'Menu');
+  // A required sheet cannot be dragged away; a tall one rests at 90% of the screen; padding 0 keeps the home inset.
+  renderToStaticMarkup(React.createElement(BottomSheet,
+    {isOpen: true, onOpenChange, label: 'Form', purpose: 'required', height: 'tall', padding: 0, hasScrim: false}, 'x'));
+  assert.equal(captured.Sheet.enablePanDownToClose, false);
+  assert.equal(captured.Sheet.enableDynamicSizing, false);
+  assert.deepEqual(captured.Sheet.snapPoints, ['90%']);
+  assert.equal(captured.Sheet.backdropComponent, null);
+  assert.deepEqual(captured.SheetScroll.contentContainerStyle, {paddingHorizontal: 0, paddingTop: 0, paddingBottom: 34});
+});
+
+test('icons inside a mobile sheet take one size up', () => {
+  const path = require('node:path');
+  const React = require('react');
+  const {renderToStaticMarkup} = require('react-dom/server');
+  const {packageSource} = require('./source.cjs');
+  const filename = path.resolve('demo', path.dirname(packageSource('./Icon', path.resolve('demo/App.jsx'))), 'Icon.tsx');
+  const {code} = transformSync("import {useIconSize} from './IconDefaultSizeContext';\nexport function size(p) { return useIconSize(p); }", {
+    configFile: false, babelrc: false, filename,
+    plugins: [[require('./index.cjs'), {astryxSource: true, domHosts: true, transformJSX: true}]],
+  });
+  assert.match(code, /from ['"]@subiz\/babel-plugin-astryx-native\/surfaces['"]/);
+  assert.match(code, /_useSheetIconSize\(useIconSize\(p\)\)/);
+  const {SheetIconScale, useSheetIconSize} = nativeModule('plugin/sheet-scale.jsx', {});
+  const sizes = [];
+  const Probe = ({size}) => (sizes.push(useSheetIconSize(size)), null);
+  renderToStaticMarkup(React.createElement(React.Fragment, null,
+    React.createElement(Probe, {size: 'sm'}),
+    React.createElement(SheetIconScale, null,
+      React.createElement(Probe, {size: 'xsm'}), React.createElement(Probe, {size: 'sm'}),
+      React.createElement(Probe, {size: 'md'}), React.createElement(Probe, {size: 'lg'}))));
+  assert.deepEqual(sizes, ['sm', 'sm', 'md', 'lg', 'lg']);
+});
+
 test('anchored presentations open as the Astryx bottom sheet on native', () => {
   const path = require('node:path');
   const {packageSource} = require('./source.cjs');
@@ -677,11 +753,7 @@ test('anchored presentations open as the Astryx bottom sheet on native', () => {
   }).code;
   assert.match(lazy, /Promise\.resolve\(\)\.then\(\(\) => require\(['"]\.\/MenuBottomSheet['"]\)\)/);
   assert.doesNotMatch(lazy, /import\(/);
-  const native = {AccessibilityInfo: {}, Modal: () => null, Pressable: () => null, SafeAreaView: () => null,
-    ScrollView: () => null, View: () => null};
-  const {useAdaptivePresentation} = nativeModule('plugin/surfaces.jsx', native, {
-    './runtime': {useTheme: () => ({tokens: {}})}, './layout': {ToastProvider: () => null, useToast: () => null},
-  });
+  const {useAdaptivePresentation} = surfacesModule().module;
   assert.equal(useAdaptivePresentation('popover'), 'bottom-sheet');
   assert.equal(useAdaptivePresentation('adaptive'), 'bottom-sheet');
   assert.equal(useAdaptivePresentation('bottom-sheet'), 'bottom-sheet');
@@ -707,12 +779,17 @@ test('pressed hosts answer simple selector tests from their props', t => {
     event.currentTarget.matches(':disabled, [aria-disabled="true"]'),
     event.currentTarget.matches('[aria-haspopup="menu"]'),
     event.currentTarget.measure(),
+    // Item's row click: the pressed host contains itself, is a button, and has no parent.
+    event.currentTarget.contains(event.target),
+    event.target.closest('button, a, input') === event.target,
+    event.target.closest('li'),
+    event.target.parentElement,
   ]);
   renderToStaticMarkup(host('div', null,
     host('button', {id: 'trigger', 'aria-haspopup': 'menu', onClick}, 'Status')));
   const node = {measure() { return this === node ? 'native' : 'detached'; }};
   captured.get('trigger').props.onPress({currentTarget: node, stopPropagation() {}});
-  assert.deepEqual(answers, [[false, true, 'native']]);
+  assert.deepEqual(answers, [[false, true, 'native', true, true, null, null]]);
 });
 
 test('native anchors dispatch relative hrefs to the app and absolute URLs to Linking', t => {

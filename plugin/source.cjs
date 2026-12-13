@@ -243,5 +243,27 @@ function adaptNativeMenuBottomSheet(program, filename, t) {
   }
 }
 
-module.exports = {adaptNativeButtonLoading, adaptNativeMenuBottomSheet, adaptNativeSpinner, adaptNativeSwitch,
-  adaptNativeSurface, adaptNativeTimestamp, packageSource, sourceComponents, sourceEntry, singleReexport};
+// Icons inside a mobile touch sheet take one size up (sheet-scale.jsx): Icon's resolved size passes through
+// useSheetIconSize. Upstream still resolves the size (prop, contextual default, 'md').
+function adaptNativeIconSize(program, filename, t) {
+  if (!/[/\\]@astryxdesign[/\\]core[/\\]src[/\\]Icon[/\\]Icon\.tsx$/.test(filename)) return;
+  const sheetSize = program.scope.generateUidIdentifier('useSheetIconSize');
+  let replaced = false;
+  program.traverse({
+    CallExpression(call) {
+      if (!call.get('callee').isIdentifier({name: 'useIconSize'})) return;
+      if (call.parentPath.isCallExpression() && call.parentPath.get('callee').isIdentifier({name: sheetSize.name})) return;
+      call.replaceWith(t.callExpression(t.cloneNode(sheetSize), [call.node]));
+      replaced = true;
+    },
+  });
+  if (!replaced) throw program.buildCodeFrameError('Update the Astryx Native icon size transform for this version of Astryx.');
+  program.unshiftContainer('body', t.importDeclaration(
+    [t.importSpecifier(sheetSize, t.identifier('useSheetIconSize'))],
+    t.stringLiteral('@subiz/babel-plugin-astryx-native/surfaces'),
+  ));
+}
+
+module.exports = {adaptNativeButtonLoading, adaptNativeIconSize, adaptNativeMenuBottomSheet, adaptNativeSpinner,
+  adaptNativeSwitch, adaptNativeSurface, adaptNativeTimestamp, packageSource, sourceComponents, sourceEntry,
+  singleReexport};

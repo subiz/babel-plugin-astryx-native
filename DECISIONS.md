@@ -16,7 +16,7 @@ The plugin must not build or maintain a DOM tree. Use native layout events for m
 
 The native runtime owns rendering that requires a native component or library. The default spinner uses React Native's ActivityIndicator. The plugin and runtime do not depend on React Strict DOM or a consuming app's components.
 
-Sheets and dialogs use React Native Modal because mobile owns their presentation and back-button handling. Toasts use the native toast provider and screen reader announcements use AccessibilityInfo. The upstream callers still own their open state and content.
+Dialogs and drawers use React Native Modal because mobile owns their presentation and back-button handling. Bottom sheets are the exception to section 1: they use `@gorhom/bottom-sheet` inside a React Native Modal with its own gesture root, a custom native presentation rather than a translation of the upstream sheet (scrim over the whole screen, grab bar, drag to close, content-sized height, safe-area bottom inset). Upstream still owns the open state and the content; `purpose` decides whether a drag or a scrim tap may close it. Toasts use the native toast provider and screen reader announcements use AccessibilityInfo. The upstream callers still own their open state and content.
 
 ## 3. Link is for text, not complex layout
 

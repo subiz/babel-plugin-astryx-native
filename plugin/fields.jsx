@@ -1,11 +1,11 @@
 import {Switch} from '@astryxdesign/core/Switch';
 import {HStack, VStack} from '@astryxdesign/core/Stack';
 import {RadioList, RadioListItem} from '@astryxdesign/core/RadioList';
-import React, {createContext, useCallback, useContext, useEffect, useState} from 'react';
+import React, {createContext, useCallback, useContext, useEffect, useImperativeHandle, useState} from 'react';
 import {Modal, Platform, Pressable, View} from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import {SelectorSheet} from './selector-sheet';
-import {AttachedFieldStatus, Div, Button, FieldLabel, Inline, Path, Svg, Text, TextInput, useTheme} from './runtime';
+import {AttachedFieldStatus, Div, Button, FieldLabel, Inline, Path, Svg, Text, TextInput, useTheme, valueOf} from './runtime';
 
 export function FieldStatus({message, type = 'error'}) {
   if (!message) return null;
@@ -64,7 +64,7 @@ function Choice({value, label, description, isDisabled, rowHeight, content}) {
     style={{flex: segmented ? 1 : undefined, flexDirection: 'row', alignItems: 'center', gap: 8,
       minHeight: rowHeight ?? (segmented ? 34 : 44), opacity: isDisabled ? 0.5 : 1,
       justifyContent: segmented ? 'center' : 'flex-start',
-      paddingHorizontal: 8, paddingVertical, borderRadius: tokens['--radius-element'],
+      paddingHorizontal: 8, paddingVertical, borderRadius: valueOf(tokens['--radius-element'], tokens),
       backgroundColor: showSelectionBackground ? tokens[selectionBackground] : 'transparent'}}>
     {!segmented && !showCheckmark && <View style={{width: 20, height: 20, alignItems: 'center', justifyContent: 'center',
       borderWidth: 1.5, borderRadius: 6, borderColor: tokens[checked ? '--color-accent' : '--color-border-emphasized'],
@@ -73,7 +73,8 @@ function Choice({value, label, description, isDisabled, rowHeight, content}) {
         <Path d="m3 8 3 3 7-7" fill="none" stroke={tokens['--color-on-accent']} strokeWidth={2}/>
       </Svg>}
     </View>}
-    <VStack xstyle={{flex: inSelector ? 1 : undefined, flexShrink: 1}}>
+    {/* A caller's own row content (a Token, an avatar and name) keeps its own width, as in the web's option row. */}
+    <VStack hAlign={content ? 'start' : undefined} xstyle={{flex: inSelector ? 1 : undefined, flexShrink: 1}}>
       {content ?? <>
         <Text>{label}</Text>
         {!!description && <Text type="supporting">{description}</Text>}
@@ -102,52 +103,94 @@ function Trigger({label, text, onPress, expanded, invalid, isDisabled, size = 'm
   </Pressable>;
 }
 
+// Astryx Selector/MultiSelector on mobile: the field opens a native sheet. Like upstream, a caller may draw its own
+// trigger (`renderTrigger(triggerProps)`, e.g. an avatar stack or a ghost "+ Label" button) and open or close the
+// sheet from outside (`handleRef.current.open()` / `.close()`); `onOpenChange` follows the sheet. `hasSearch` forces
+// the search field (default: 10 options or more), `hasCreate` offers the typed query as a new option, answered by
+// `onChange(value, {type: 'create', query})`. `{type: 'divider'}` entries separate groups of options.
 export function Selector({label, value, options = [], onChange, triggerDisplay, renderOption, renderValue, formatValue,
-  isDisabled, isReadOnly, size, placeholder = 'Select…', searchPlaceholder = 'Search…', ...field}) {
+  isDisabled, isReadOnly, size, placeholder = 'Select…', searchPlaceholder = 'Search…', renderTrigger, handleRef,
+  onOpenChange, hasSearch: hasSearchProp, hasCreate = false, emptySearchText = 'No results', ...field}) {
+  const {tokens} = useTheme();
   const [expanded, setExpanded] = useState(false);
   const [query, setQuery] = useState('');
   const multi = Array.isArray(value);
   const rowHeight = multi ? 40 : 44;
-  const hasSearch = options.length >= 10;
-  const selected = options.filter(option => multi ? value.includes(option.value) : option.value === value);
+  const choices = options.filter(option => option?.type !== 'divider');
+  const hasSearch = hasSearchProp ?? choices.length >= 10;
+  const selected = choices.filter(option => multi ? value.includes(option.value) : option.value === value);
   const formatted = selected.length ? (multi ? formatValue?.(selected) : renderValue?.(selected[0])) : undefined;
   const formattedText = typeof formatted === 'string' || typeof formatted === 'number' ? String(formatted) : undefined;
   const text = formattedText ?? (selected.map(option => option.label).join(', ') || placeholder);
   const triggerContent = formattedText === undefined ? formatted : <Text xstyle={{flexShrink: 1}}>{formattedText}</Text>;
-  const normalizedQuery = hasSearch ? query.trim().toLowerCase() : '';
-  const visibleOptions = normalizedQuery ? options.filter(option => option.label.toLowerCase().includes(normalizedQuery)) : options;
+  const typed = hasSearch ? query.trim() : '';
+  const normalizedQuery = typed.toLowerCase();
+  // While searching, dividers drop out with the options they separate.
+  const visibleOptions = normalizedQuery
+    ? choices.filter(option => String(option.label ?? '').toLowerCase().includes(normalizedQuery))
+    : options;
+  const canCreate = hasCreate && !!typed && !choices.some(option => String(option.label ?? '').toLowerCase() === normalizedQuery);
   const unavailable = isDisabled || isReadOnly;
   const isOpen = expanded && !unavailable;
+  const setOpen = useCallback(next => {
+    setExpanded(next);
+    onOpenChange?.(next);
+  }, [onOpenChange]);
   useEffect(() => {
     if (unavailable) setExpanded(false);
   }, [unavailable]);
-  const close = useCallback(() => setExpanded(false), []);
+  const close = useCallback(() => setOpen(false), [setOpen]);
+  const open = useCallback(() => {
+    if (unavailable) return;
+    setQuery('');
+    setOpen(true);
+  }, [unavailable, setOpen]);
+  useImperativeHandle(handleRef, () => ({open, close}), [open, close]);
 
   function change(next) {
     if (!isOpen) return;
     if (!multi) close();
     onChange?.(next);
   }
+  function create() {
+    if (!multi) close();
+    onChange?.(value, {type: 'create', query: typed});
+    setQuery('');
+  }
+  const sheet = isOpen && <SelectorSheet label={multi ? `${label} (${value.length})` : label}
+    onClose={close} optionCount={options.length + (hasCreate ? 1 : 0)} rowHeight={rowHeight}
+    search={hasSearch ? {label: searchPlaceholder, value: query, onChangeText: setQuery} : undefined}>
+    <Group.Provider value={{value, onChange: change}}>
+      {canCreate && <Pressable accessibilityRole="button" onPress={create}
+        style={{minHeight: rowHeight, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 8}}>
+        <Text color="secondary">+</Text>
+        <Text>{typed}</Text>
+      </Pressable>}
+      {visibleOptions.length ? visibleOptions.map((option, index) => {
+        if (option?.type === 'divider') return <View key={'divider-' + index} style={{height: 1, marginVertical: 6,
+          backgroundColor: tokens['--color-border'] ?? '#e5e5e5'}}/>;
+        const content = renderOption?.(option);
+        return <Choice key={option.value} {...option} isDisabled={option.disabled} rowHeight={rowHeight}
+          content={typeof content === 'string' || typeof content === 'number' ? <Text>{content}</Text> : content}/>;
+      })
+        : !canCreate && <Text accessibilityLiveRegion="polite" type="supporting" xstyle={{padding: 12}}>{emptySearchText}</Text>}
+    </Group.Provider>
+  </SelectorSheet>;
+  if (renderTrigger) {
+    return <>
+      {renderTrigger({onClick: open, 'aria-haspopup': 'listbox', 'aria-expanded': isOpen, isDisabled: unavailable})}
+      {sheet}
+    </>;
+  }
   return <Field label={label} {...field}>
     <Trigger label={label} text={text} invalid={!!field.status} expanded={isOpen} size={size} isDisabled={isDisabled}
-      onPress={unavailable ? undefined : () => {setQuery(''); setExpanded(true);}}>
+      onPress={unavailable ? undefined : open}>
       {triggerContent ?? (triggerDisplay === 'badges' && selected.length ? <HStack gap={1} wrap="wrap" xstyle={{flexShrink: 1}}>
         {selected.map(option => <Text key={option.value} type="supporting" xstyle={{paddingHorizontal: 6,
           backgroundColor: 'var(--color-neutral)', borderRadius: 'var(--radius-inner)'}}>{option.label}</Text>)}
       </HStack> : undefined)}
     </Trigger>
-    {isOpen && <SelectorSheet label={multi ? `${label} (${value.length})` : label}
-      onClose={close} optionCount={options.length} rowHeight={rowHeight}
-      search={hasSearch ? {label: searchPlaceholder, value: query, onChangeText: setQuery} : undefined}>
-      <Group.Provider value={{value, onChange: change}}>
-        {visibleOptions.length ? visibleOptions.map(option => {
-          const content = renderOption?.(option);
-          return <Choice key={option.value} {...option} isDisabled={option.disabled} rowHeight={rowHeight}
-            content={typeof content === 'string' || typeof content === 'number' ? <Text>{content}</Text> : content}/>;
-        })
-          : <Text accessibilityLiveRegion="polite" type="supporting" xstyle={{padding: 12}}>No results</Text>}
-      </Group.Provider>
-    </SelectorSheet>}
+    {sheet}
   </Field>;
 }
 export const MultiSelector = Selector;

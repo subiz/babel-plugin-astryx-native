@@ -7,7 +7,8 @@ import BottomSheet, {
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import {useSharedValue} from 'react-native-reanimated';
 import {SafeAreaInsetsContext} from 'react-native-safe-area-context';
-import {Text, useTheme} from './runtime';
+import {Path, Svg, Text, useTheme, valueOf} from './runtime';
+import {SheetIconScale} from './sheet-scale';
 
 const containerOffset = {top: 0, bottom: 0, left: 0, right: 0};
 const handleHeight = 24;
@@ -27,13 +28,18 @@ export function SelectorSheet({label, onClose, optionCount, rowHeight, search, c
   const [height, setHeight] = useState(0);
   const layout = useSharedValue({height: 0, offset: containerOffset});
   const bottom = insets?.bottom ?? 0;
+  // The sheet sizes for every option (not the ones a search leaves), so typing a filter never moves the search field;
+  // the list scrolls inside it. Only the room the screen gives (Android's keyboard) can change it.
   const contentHeight = handleHeight + 56 + Math.max(1, optionCount) * rowHeight
     + (search ? 52 : 0) + bottom + 12;
   const snapHeight = Math.min(contentHeight, Math.floor(height * 0.75));
   const sheetBodyStyle = Platform.OS === 'android'
     ? {height: Math.max(0, snapHeight - handleHeight)}
     : styles.fill;
-  const borderColor = tokens['--color-border-emphasized'];
+  // Theme values may point at other tokens (an app theme's radius as var(--radius-md)): resolve them.
+  const token = name => valueOf(tokens[name], tokens);
+  const borderColor = token('--color-border-emphasized');
+  const radius = Number(token('--radius-element')) || 10;
 
   function onLayout({nativeEvent}) {
     const nextHeight = nativeEvent.layout.height;
@@ -49,7 +55,7 @@ export function SelectorSheet({label, onClose, optionCount, rowHeight, search, c
           enableDynamicSizing={false} enablePanDownToClose enableContentPanningGesture={false}
           onClose={onClose} backdropComponent={Backdrop} accessible={false}
           backgroundComponent={SheetBackground}
-          backgroundStyle={{backgroundColor: tokens['--color-background-surface'], borderRadius: tokens['--radius-container']}}
+          backgroundStyle={{backgroundColor: token('--color-background-surface'), borderRadius: Number(token('--radius-container')) || 12}}
           handleIndicatorStyle={{backgroundColor: borderColor}}
           keyboardBlurBehavior="restore" android_keyboardInputMode="adjustResize">
           <View accessibilityViewIsModal onAccessibilityEscape={onClose} style={sheetBodyStyle}>
@@ -57,7 +63,13 @@ export function SelectorSheet({label, onClose, optionCount, rowHeight, search, c
               <Pressable accessible={false} onPress={Keyboard.dismiss}>
                 <Text as="h2" type="heading-3">{label}</Text>
               </Pressable>
-              {search && <View style={[styles.searchBorder, {borderColor, borderRadius: tokens['--radius-element']}]}>
+              {search && <View style={[styles.searchBorder, {borderColor, borderRadius: radius}]}>
+                {/* The magnifier of Astryx's search fields. */}
+                <Svg width={16} height={16} viewBox="0 0 24 24" style={styles.searchIcon}>
+                  <Path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0M21 21l-6 -6" fill="none"
+                    stroke={token('--color-icon-secondary') ?? token('--color-text-secondary')} strokeWidth={2}
+                    strokeLinecap="round" strokeLinejoin="round"/>
+                </Svg>
                 <BottomSheetTextInput accessibilityLabel={search.label} placeholder={search.label}
                   value={search.value} onChangeText={search.onChangeText} autoCorrect={false}
                   underlineColorAndroid="transparent" placeholderTextColor={tokens['--color-text-secondary']}
@@ -66,7 +78,7 @@ export function SelectorSheet({label, onClose, optionCount, rowHeight, search, c
             </View>
             <ScrollView style={styles.fill} keyboardShouldPersistTaps="handled" nestedScrollEnabled
               contentContainerStyle={[styles.content, {paddingBottom: bottom + 12}]}>
-              {children}
+              <SheetIconScale>{children}</SheetIconScale>
             </ScrollView>
           </View>
         </BottomSheet>}
@@ -79,6 +91,7 @@ const styles = StyleSheet.create({
   fill: {flex: 1},
   header: {paddingHorizontal: 20, paddingBottom: 12, gap: 8},
   content: {paddingHorizontal: 12},
-  searchBorder: {borderWidth: 1},
-  searchInput: {minHeight: 42, paddingHorizontal: 12},
+  searchBorder: {borderWidth: 1, flexDirection: 'row', alignItems: 'center', paddingLeft: 12, gap: 8},
+  searchIcon: {flexShrink: 0},
+  searchInput: {flex: 1, minHeight: 42, paddingRight: 12},
 });

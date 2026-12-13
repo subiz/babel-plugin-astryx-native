@@ -252,14 +252,18 @@ function HorizontalScroller({ref, onLayout, children, ...props}) {
   </ScrollView>;
 }
 
-// Upstream handlers test the pressed element with Element.matches (DropdownMenu's sheet trigger asks
-// ':disabled, [aria-disabled="true"]'). A native view has no selectors: answer the simple ones from the host's own
-// props, and anything else as not matching. The native target stays reachable for its own methods.
-function selectorMatches(selector, props, disabled) {
+// Upstream handlers test the pressed element as a DOM element: Element.matches (DropdownMenu's sheet trigger asks
+// ':disabled, [aria-disabled="true"]'), and a row's click (Item: a press in its padding runs its action) asks
+// currentTarget.contains(target) and target.closest('button, a, …'). A native press always lands on the innermost
+// pressable, so target and currentTarget are that host: it contains itself, `closest` answers for the host alone
+// (its tag, simple attribute and :disabled tests), and it has no parentElement. Anything else is not matched. The
+// native target stays reachable for its own methods.
+function selectorMatches(selector, tag, props, disabled) {
   return selector.split(',').some(part => {
     const test = part.trim();
     if (test === ':disabled') return disabled;
     if (test === ':enabled') return !disabled;
+    if (/^[a-z][a-z0-9-]*$/i.test(test)) return test.toLowerCase() === tag;
     const attribute = /^\[([\w-]+)(?:=(["']?)(.*)\2)?\]$/.exec(test);
     if (!attribute) return false;
     const value = props[attribute[1]];
@@ -267,13 +271,17 @@ function selectorMatches(selector, props, disabled) {
     return value != null && String(value) === attribute[3];
   });
 }
-function matchableTarget(target, props, disabled) {
+function matchableTarget(target, tag, props, disabled) {
   if (!target || typeof target !== 'object' || typeof target.matches === 'function') return target;
-  return new Proxy(target, {get(object, key) {
-    if (key === 'matches') return selector => selectorMatches(String(selector), props, disabled);
+  const proxy = new Proxy(target, {get(object, key) {
+    if (key === 'matches') return selector => selectorMatches(String(selector), tag, props, disabled);
+    if (key === 'closest') return selector => selectorMatches(String(selector), tag, props, disabled) ? proxy : null;
+    if (key === 'contains') return node => node === proxy || node === object;
+    if (key === 'parentElement' || key === 'parentNode') return null;
     const value = Reflect.get(object, key);
     return typeof value === 'function' ? value.bind(object) : value;
   }});
+  return proxy;
 }
 
 // Whether a host's content is one element and no text of its own. Context providers and fragments pass their
@@ -400,7 +408,7 @@ function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ..
     event.stopPropagation();
     if (disabled) return;
     // Pressability already chose the innermost control, including a tap on its label.
-    const target = matchableTarget(event.currentTarget, props, disabled);
+    const target = matchableTarget(event.currentTarget, tag, props, disabled);
     const click = {type: 'click', button: 0, target, currentTarget: target, nativeEvent: event.nativeEvent,
       get defaultPrevented() { return event.defaultPrevented; },
       preventDefault() { event.preventDefault(); }, stopPropagation() { event.stopPropagation(); }};

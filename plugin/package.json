@@ -26,7 +26,8 @@
     "media.js",
     "surfaces.jsx",
     "selector-sheet.jsx",
-    "menu-sheet.jsx"
+    "menu-sheet.jsx",
+    "sheet-scale.jsx"
   ],
   "peerDependencies": {
     "@babel/core": "^7.29.16",
