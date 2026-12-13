@@ -20,3 +20,13 @@ test('resolves the inbox content inset and control height with the inherited the
   assert.equal(cssLength('var(--a, 8px)', {'--a': 'var(--b)', '--b': 'var(--a)'}, units), 8);
   assert.equal(cssLength('calc(100% + 4px)', vars, units), undefined);
 });
+
+test('min(), max() and clamp() arguments are calculations', () => {
+  // Astryx TabList's full-bleed strip pads back the container padding its first tab does not supply.
+  const vars = {'--container-padding-inline-start': 16, '--spacing-3': 12};
+  const pad = 'calc(var(--_tab-strip-bleed, 0px) + max(var(--container-padding-inline-start, 0px) - var(--spacing-3), 0px))';
+  assert.equal(cssLength(pad, vars, {rem: 16}), 4);
+  assert.equal(cssLength('max(var(--spacing-3) - var(--container-padding-inline-start), 0px)', vars, {rem: 16}), 0);
+  assert.equal(cssLength('min(var(--spacing-3) * 2, 20px)', vars, {rem: 16}), 20);
+  assert.equal(cssLength('clamp(4px, var(--container-padding-inline-start) - 2px, 10px)', vars, {rem: 16}), 10);
+});

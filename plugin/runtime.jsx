@@ -29,7 +29,19 @@ const boxKeys = new Set(('display position top left right bottom width height mi
   'padding paddingHorizontal paddingVertical paddingLeft paddingRight paddingTop paddingBottom ' +
   'flex flexDirection flexWrap flexGrow flexShrink flexBasis alignItems alignSelf justifyContent gap rowGap columnGap ' +
   'backgroundColor borderRadius borderWidth borderColor borderStyle borderTopWidth borderTopColor borderBottomWidth borderBottomColor ' +
+  'borderLeftWidth borderLeftColor borderRightWidth borderRightColor borderStartWidth borderStartColor borderEndWidth borderEndColor ' +
   'opacity overflow pointerEvents aspectRatio objectFit transform zIndex').split(' '));
+
+// CSS logical borders as React Native's: inline start/end are its start/end (they follow the layout direction), block
+// start/end its top/bottom.
+const logicalBorders = {
+  borderInlineStartWidth: 'borderStartWidth', borderInlineStartColor: 'borderStartColor',
+  borderInlineEndWidth: 'borderEndWidth', borderInlineEndColor: 'borderEndColor',
+  borderBlockStartWidth: 'borderTopWidth', borderBlockStartColor: 'borderTopColor',
+  borderBlockEndWidth: 'borderBottomWidth', borderBlockEndColor: 'borderBottomColor',
+};
+// One side's style (borderInlineStartStyle…): React Native has one borderStyle for the whole view.
+const sideBorderStyle = /^border(?:Top|Bottom|Left|Right|InlineStart|InlineEnd|BlockStart|BlockEnd)Style$/;
 
 function warn(message) {
   if (warned.has(message)) return;
@@ -180,7 +192,10 @@ export function useStyles(style, children, parentStyle) {
     const value = valueOf(raw, tokens);
     if (value == null || typeof value === 'object' && !Array.isArray(value)) continue;
     if (textKeys.has(key)) text[key] = value;
-    else if (/^border(?:Bottom|BlockStart|BlockEnd)Style$/.test(key) && value === 'solid') continue;
+    else if (sideBorderStyle.test(key)) {
+      if (value !== 'solid' && value !== 'none') box.borderStyle = value;
+    }
+    else if (logicalBorders[key]) box[logicalBorders[key]] = value;
     else if (boxKeys.has(key)) box[key] = value;
     else warn('Chưa chuyển được thuộc tính style ' + key);
   }
@@ -195,9 +210,13 @@ export function useStyles(style, children, parentStyle) {
   return {box, text, expansion, theme: {...theme, tokens}};
 }
 
+// A CSS font stack ("Inter, Arial, …": Astryx fields name the body family) is no native font name: it takes the
+// theme's typeface by weight, as text with no family does. A code font (monospace) keeps its own.
+const isFontStack = family => typeof family === 'string' && family.includes(',') && !/mono/i.test(family);
 export function fontStyle(text, fonts) {
   const family = fonts[text.fontWeight ?? '400'];
-  return family && !text.fontFamily ? {...text, fontFamily: family, fontWeight: 'normal'} : text;
+  return family && (!text.fontFamily || isFontStack(text.fontFamily))
+    ? {...text, fontFamily: family, fontWeight: 'normal'} : text;
 }
 
 export function textChildren(children) {

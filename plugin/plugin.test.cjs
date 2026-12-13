@@ -408,6 +408,33 @@ test('connected accounts compiles upstream controls and renders the mobile chart
   }
 });
 
+test('logical borders become React Native start/end and top/bottom borders', () => {
+  const react = require('react');
+  const {renderToStaticMarkup} = require('react-dom/server');
+  const caller = {name: 'metro', platform: 'android'};
+  const {code} = transformFileSync('plugin/runtime.jsx', {caller});
+  const runtime = {};
+  require('node:vm').compileFunction(code, ['exports', 'require'])(runtime, id => {
+    if (id === 'react-native') return {StyleSheet: {flatten: style => style}, useColorScheme: () => 'light'};
+    if (id === 'react-native-svg' || id === 'expo-image') return {};
+    return require(id);
+  });
+  let box;
+  function Probe({style}) {
+    box = runtime.useStyles(style).box;
+    return null;
+  }
+  const render = style => renderToStaticMarkup(react.createElement(runtime.ThemeProvider,
+    {tokens: {light: {'--border-width': 1, '--line': '#ccc'}}}, react.createElement(Probe, {style})));
+  // Astryx-style timeline rail: a line drawn by the inline start border, dashed for what is still to come.
+  render({borderInlineStartWidth: 'var(--border-width)', borderInlineStartStyle: 'dashed',
+    borderInlineStartColor: 'var(--line)', borderBlockEndWidth: 2, borderBlockEndColor: 'red'});
+  assert.deepEqual(box, {borderStartWidth: 1, borderStyle: 'dashed', borderStartColor: '#ccc',
+    borderBottomWidth: 2, borderBottomColor: 'red'});
+  render({borderLeftWidth: 1, borderLeftStyle: 'solid', borderLeftColor: 'blue'});
+  assert.deepEqual(box, {borderLeftWidth: 1, borderLeftColor: 'blue'});
+});
+
 test('native layout resolves an inherited calculated inset before using the var fallback', () => {
   const react = require('react');
   const {renderToStaticMarkup} = require('react-dom/server');
@@ -625,6 +652,91 @@ test('a percentage height fills a parent sized by its aspect ratio', () => {
   assert.equal(style('content').height, undefined);
 });
 
+test('a plain inline-flex link in a line joins the text; a token or a link with an icon keeps its box', t => {
+  const React = require('react');
+  const {renderToStaticMarkup} = require('react-dom/server');
+  const captured = new Map();
+  const capture = name => props => {
+    if (props.nativeID) captured.set(props.nativeID, {name, props});
+    return props.children;
+  };
+  const viewport = {width: 380, height: 800};
+  const native = {View: capture('View'), Text: capture('Text'), Pressable: capture('Pressable'),
+    I18nManager: {}, Platform: {OS: 'ios'}, Dimensions: {get: () => viewport},
+    useWindowDimensions: () => viewport, StyleSheet: {flatten: style => style}, useColorScheme: () => 'light'};
+  const runtime = nativeModule('plugin/runtime.jsx', native);
+  const media = nativeModule('plugin/media.js', native);
+  const {createSourceElement: host} = nativeModule('plugin/dom.jsx', native, {'./runtime': runtime, './media': media});
+  const onClick = t.mock.fn();
+  // Astryx Link as a button: inline-flex, its chrome reset, one label.
+  const link = {display: 'inline-flex', alignItems: 'center', backgroundColor: 'transparent', borderStyle: 'none',
+    padding: 0, color: '#666'};
+  const token = {display: 'inline-flex', paddingInline: 6, backgroundColor: '#eee', borderRadius: 4};
+  const line = host('span', null, 'Kiều Thanh · hôm qua · ',
+    host('button', {id: 'edit', className: 'astryx-link', style: link, onClick}, host('span', null, 'Chỉnh sửa')),
+    ' · ',
+    host('button', {id: 'token', style: token, onClick}, host('span', null, 'Sale_trial')),
+    ' · ',
+    host('button', {id: 'external', className: 'astryx-link', style: link, onClick},
+      host('span', null, 'Docs'), host('svg', {id: 'icon', width: 12, height: 12})));
+  renderToStaticMarkup(line);
+  const edit = captured.get('edit');
+  assert.equal(edit.name, 'Text');
+  assert.equal(edit.props.accessibilityRole, 'link');
+  edit.props.onPress({currentTarget: 'edit', stopPropagation() {}});
+  assert.equal(onClick.mock.callCount(), 1);
+  assert.notEqual(captured.get('token').name, 'Text');
+  assert.notEqual(captured.get('external').name, 'Text');
+});
+
+test('display: contents draws no box, so a wrapped run stays in its line of text', () => {
+  const React = require('react');
+  const {renderToStaticMarkup} = require('react-dom/server');
+  const captured = new Map();
+  const capture = name => props => {
+    if (props.nativeID) captured.set(props.nativeID, {name, props});
+    return props.children;
+  };
+  const viewport = {width: 380, height: 800};
+  const native = {View: capture('View'), Text: capture('Text'), Pressable: capture('Pressable'),
+    I18nManager: {}, Platform: {OS: 'ios'}, Dimensions: {get: () => viewport},
+    useWindowDimensions: () => viewport, StyleSheet: {flatten: style => style}, useColorScheme: () => 'light'};
+  const runtime = nativeModule('plugin/runtime.jsx', native);
+  const media = nativeModule('plugin/media.js', native);
+  const {createSourceElement: host} = nativeModule('plugin/dom.jsx', native, {'./runtime': runtime, './media': media});
+  // Astryx Tooltip around a Text: <div style="display: contents"><span>…</span></div>, in a line of text.
+  const markup = renderToStaticMarkup(host('span', {id: 'line', style: {color: '#666'}}, 'bởi Kiều Thanh · ',
+    host('div', {id: 'tooltip', style: {display: 'contents'}}, host('span', {id: 'stay'}, '8 ngày 1 giờ'))));
+  assert.match(markup, /bởi Kiều Thanh · 8 ngày 1 giờ/);
+  assert.equal(captured.has('tooltip'), false);
+  assert.equal(captured.get('stay').name, 'Text');
+  assert.equal(captured.get('line').name, 'Text');
+});
+
+test('iOS text areas center their text on the line and take the theme typeface for a CSS font stack', () => {
+  const React = require('react');
+  const {renderToStaticMarkup} = require('react-dom/server');
+  const fields = [];
+  const viewport = {width: 380, height: 800};
+  const native = {View: props => props.children ?? null, Text: props => props.children ?? null,
+    TextInput: props => { fields.push(props); return null; }, Pressable: props => props.children ?? null,
+    I18nManager: {}, Platform: {OS: 'ios'}, Dimensions: {get: () => viewport},
+    useWindowDimensions: () => viewport, StyleSheet: {flatten: style => style}, useColorScheme: () => 'light'};
+  const runtime = nativeModule('plugin/runtime.jsx', native);
+  const media = nativeModule('plugin/media.js', native);
+  const {createSourceElement: host} = nativeModule('plugin/dom.jsx', native, {'./runtime': runtime, './media': media});
+  const fonts = {400: 'AstryxInter-400', 600: 'AstryxInter-600'};
+  renderToStaticMarkup(React.createElement(runtime.ThemeProvider, {tokens: {light: {}}, fonts},
+    host('textarea', {placeholder: 'Thêm bình luận', rows: 1, style: {paddingBlock: 4, fontSize: 16, lineHeight: 24,
+      fontFamily: 'Inter, Arial, "Noto Sans", sans-serif'}})));
+  const [box, text] = fields[0].style;
+  // (24 − 16 × 1.21) / 2 ≈ 2.32 moves from the top padding to the bottom one.
+  assert.ok(Math.abs(box.paddingTop - 1.68) < 0.01);
+  assert.ok(Math.abs(box.paddingBottom - 6.32) < 0.01);
+  assert.equal(text.fontFamily, 'AstryxInter-400');
+  assert.equal(runtime.fontStyle({fontFamily: 'ui-monospace, Menlo, monospace'}, fonts).fontFamily, 'ui-monospace, Menlo, monospace');
+});
+
 test('clamped text keeps its line count on native, also inside an inline slot', () => {
   const React = require('react');
   const {renderToStaticMarkup} = require('react-dom/server');
@@ -663,14 +775,14 @@ test('clamped text keeps its line count on native, also inside an inline slot', 
 
 // surfaces.jsx with React Native, the safe area and @gorhom/bottom-sheet stubbed; `captured` holds the last props
 // of each stub by name.
-function surfacesModule() {
+function surfacesModule(os = 'ios') {
   const React = require('react');
   const captured = {};
   const stub = name => props => {
     captured[name] = props;
     return React.createElement(React.Fragment, null, props.children);
   };
-  const native = {AccessibilityInfo: {}, Modal: stub('Modal'), Pressable: stub('Pressable'),
+  const native = {AccessibilityInfo: {}, Modal: stub('Modal'), Platform: {OS: os}, Pressable: stub('Pressable'),
     SafeAreaView: stub('SafeAreaView'), ScrollView: stub('ScrollView'), View: stub('View'),
     useWindowDimensions: () => ({width: 390, height: 800})};
   const gorhom = {__esModule: true, default: stub('Sheet'), BottomSheetBackdrop: stub('Backdrop'),
@@ -681,6 +793,7 @@ function surfacesModule() {
     './layout': {ToastProvider: () => null, useToast: () => null},
     '@gorhom/bottom-sheet': gorhom,
     'react-native-gesture-handler': {GestureHandlerRootView: stub('GestureRoot')},
+    'react-native-screens': {FullWindowOverlay: stub('Overlay')},
     'react-native-safe-area-context': {useSafeAreaInsets: () => ({top: 47, bottom: 34, left: 0, right: 0})},
     './sheet-scale': nativeModule('plugin/sheet-scale.jsx', native),
   });
@@ -696,7 +809,11 @@ test('Astryx BottomSheet opens as a gorhom sheet over the whole screen on native
   const markup = renderToStaticMarkup(React.createElement(BottomSheet,
     {isOpen: true, onOpenChange, label: 'Menu', height: 'hug'}, 'Cần làm'));
   assert.match(markup, /Cần làm/);
-  assert.equal(captured.Modal.animationType, 'none');
+  // iOS: a window overlay that takes touches only where the sheet draws (a Modal would take them all).
+  assert.equal(captured.Modal, undefined);
+  assert.equal(captured.Overlay.unstable_accessibilityContainerViewIsModal, true);
+  assert.equal(captured.GestureRoot.pointerEvents, 'box-none');
+  assert.equal(typeof captured.Sheet.onAnimate, 'function');
   assert.equal(captured.Sheet.enablePanDownToClose, true);
   assert.equal(captured.Sheet.enableDynamicSizing, true);
   assert.equal(captured.Sheet.maxDynamicContentSize, 720);
@@ -712,6 +829,16 @@ test('Astryx BottomSheet opens as a gorhom sheet over the whole screen on native
   assert.deepEqual(captured.Sheet.snapPoints, ['90%']);
   assert.equal(captured.Sheet.backdropComponent, null);
   assert.deepEqual(captured.SheetScroll.contentContainerStyle, {paddingHorizontal: 0, paddingTop: 0, paddingBottom: 34});
+});
+
+test('Android keeps the bottom sheet in a Modal', () => {
+  const React = require('react');
+  const {renderToStaticMarkup} = require('react-dom/server');
+  const {module: {BottomSheet}, captured} = surfacesModule('android');
+  renderToStaticMarkup(React.createElement(BottomSheet, {isOpen: true, onOpenChange: () => {}, label: 'Menu'}, 'x'));
+  assert.equal(captured.Overlay, undefined);
+  assert.equal(captured.Modal.animationType, 'none');
+  assert.equal(captured.Modal.visible, true);
 });
 
 test('icons inside a mobile sheet take one size up', () => {
@@ -735,6 +862,46 @@ test('icons inside a mobile sheet take one size up', () => {
       React.createElement(Probe, {size: 'xsm'}), React.createElement(Probe, {size: 'sm'}),
       React.createElement(Probe, {size: 'md'}), React.createElement(Probe, {size: 'lg'}))));
   assert.deepEqual(sizes, ['sm', 'sm', 'md', 'lg', 'lg']);
+});
+
+test('a menu row picked in the sheet acts once the sheet is gone', () => {
+  const path = require('node:path');
+  const {packageSource} = require('./source.cjs');
+  const filename = path.resolve('demo', path.dirname(packageSource('./DropdownMenu', path.resolve('demo/App.jsx'))),
+    'MenuBottomSheetActionList.tsx');
+  const {code} = transformSync('export function f(onSelect, item, event) { onSelect({...item, onClick: undefined}, event); onSelect(item, event); }', {
+    configFile: false, babelrc: false, filename,
+    plugins: [[require('./index.cjs'), {astryxSource: true, domHosts: true, transformJSX: true}]],
+  });
+  assert.match(code, /from ['"]@subiz\/babel-plugin-astryx-native\/surfaces['"]/);
+  assert.match(code, /onSelect\(_afterSheetsItem\(item\), event\)/);
+  const {module: {afterSheets, afterSheetsItem}} = surfacesModule();
+  const ran = [];
+  // No sheet on screen: at once. A row that keeps the sheet open, or has no action, is left as it is.
+  afterSheets(() => ran.push('now'));
+  afterSheetsItem({onClick: event => ran.push(event)}).onClick('row');
+  const keepOpen = {hasCloseOnSelect: false, onClick: () => {}};
+  assert.equal(afterSheetsItem(keepOpen), keepOpen);
+  assert.deepEqual(afterSheetsItem({id: 'x'}), {id: 'x'});
+  assert.deepEqual(ran, ['now', 'row']);
+});
+
+test('tooltips on native are their trigger alone', () => {
+  const path = require('node:path');
+  const React = require('react');
+  const {renderToStaticMarkup} = require('react-dom/server');
+  const {packageSource} = require('./source.cjs');
+  const filename = path.resolve('demo', path.dirname(packageSource('./Tooltip', path.resolve('demo/App.jsx'))), 'index.ts');
+  const {code} = transformSync("export {Tooltip} from './Tooltip';", {
+    configFile: false, babelrc: false, filename,
+    plugins: [[require('./index.cjs'), {astryxSource: true, domHosts: true, transformJSX: true}]],
+  });
+  assert.match(code, /export \{\s*Tooltip\s*\} from ['"]@subiz\/babel-plugin-astryx-native\/surfaces['"]/);
+  // surfaces.jsx re-exports runtime.jsx's Tooltip.
+  assert.match(require('node:fs').readFileSync('plugin/surfaces.jsx', 'utf8'), /export \{Tooltip\} from '\.\/runtime'/);
+  const {Tooltip} = nativeModule('plugin/runtime.jsx', {StyleSheet: {flatten: style => style}, useColorScheme: () => 'light'});
+  assert.equal(renderToStaticMarkup(React.createElement(Tooltip, {content: 'Vào lúc 9:00'}, 'Trigger')), 'Trigger');
+  assert.equal(renderToStaticMarkup(React.createElement(Tooltip, {content: 'Sibling', anchorRef: {current: null}})), '');
 });
 
 test('anchored presentations open as the Astryx bottom sheet on native', () => {
@@ -790,6 +957,33 @@ test('pressed hosts answer simple selector tests from their props', t => {
   const node = {measure() { return this === node ? 'native' : 'detached'; }};
   captured.get('trigger').props.onPress({currentTarget: node, stopPropagation() {}});
   assert.deepEqual(answers, [[false, true, 'native', true, true, null, null]]);
+});
+
+test('text fields report focus and blur to the upstream field', () => {
+  const React = require('react');
+  const {renderToStaticMarkup} = require('react-dom/server');
+  const captured = new Map();
+  const capture = name => props => {
+    if (props.nativeID) captured.set(props.nativeID, {name, props});
+    return props.children ?? null;
+  };
+  const viewport = {width: 380, height: 800};
+  const native = {View: capture('View'), Text: capture('Text'), Pressable: capture('Pressable'),
+    TextInput: capture('TextInput'), I18nManager: {}, Platform: {OS: 'ios'}, Dimensions: {get: () => viewport},
+    useWindowDimensions: () => viewport, StyleSheet: {flatten: style => style}, useColorScheme: () => 'light'};
+  const runtime = nativeModule('plugin/runtime.jsx', native);
+  const media = nativeModule('plugin/media.js', native);
+  const {createSourceElement: host} = nativeModule('plugin/dom.jsx', native, {'./runtime': runtime, './media': media});
+  const seen = [];
+  renderToStaticMarkup(host('div', null, host('textarea', {id: 'comment', value: '',
+    onFocus: event => seen.push(['focus', event.target.matches('textarea'), event.relatedTarget]),
+    onBlur: event => seen.push(['blur', event.currentTarget === event.target])})));
+  const field = captured.get('comment');
+  assert.equal(field.name, 'TextInput');
+  const node = {};
+  field.props.onFocus({type: 'focus', currentTarget: node});
+  field.props.onBlur({type: 'blur', currentTarget: node});
+  assert.deepEqual(seen, [['focus', true, null], ['blur', true]]);
 });
 
 test('native anchors dispatch relative hrefs to the app and absolute URLs to Linking', t => {
@@ -951,4 +1145,45 @@ test('native Switch and its labels share cancellable events, accessibility and b
   assert.equal(switches[0].accessibilityLabelledBy, 'external-label');
   switches[0].onChange(nativeEvent);
   assert.equal(onChange.mock.calls.length, 3, 'unchanged native values do not emit changes');
+});
+
+test('a vertical scroll view keeps its end in view when it shrinks near the end, and the reader\'s place elsewhere', () => {
+  const React = require('react');
+  const {renderToStaticMarkup} = require('react-dom/server');
+  let scroll = null;
+  const scrolled = [];
+  const layouts = [];
+  const pass = props => props.children;
+  const viewport = {width: 380, height: 800};
+  const native = {View: pass, Text: pass, Pressable: pass,
+    ScrollView: ({ref, ...props}) => {
+      if (ref) ref.current = {scrollToEnd: options => scrolled.push(options)};
+      scroll = props;
+      return props.children;
+    },
+    I18nManager: {}, Platform: {OS: 'ios'}, Dimensions: {get: () => viewport},
+    useWindowDimensions: () => viewport, StyleSheet: {flatten: style => style}, useColorScheme: () => 'light'};
+  const runtime = nativeModule('plugin/runtime.jsx', native);
+  const media = nativeModule('plugin/media.js', native);
+  const {createSourceElement: host} = nativeModule('plugin/dom.jsx', native, {'./runtime': runtime, './media': media});
+  // Astryx LayoutContent: a div that scrolls on the block axis; the caller's onLayout still runs.
+  renderToStaticMarkup(host('div', {style: {overflowY: 'auto'}, onLayout: event => layouts.push(event)}, 'x'));
+  const layout = height => scroll.onLayout({nativeEvent: {layout: {height}}});
+  const scrollTo = y => scroll.onScroll({nativeEvent: {contentOffset: {y}}});
+  scroll.onContentSizeChange(380, 1300);
+  layout(700);
+  // At the end (1300 - 600 - 700 = 0): the composer opens and the keyboard rises, the end stays in view.
+  scrollTo(600);
+  layout(600);
+  assert.deepEqual(scrolled, [{animated: false}]);
+  // Near the end (1300 - 650 - 600 = 50 ≤ 96): still kept.
+  scrollTo(650);
+  layout(300);
+  assert.equal(scrolled.length, 2);
+  // Far from the end, or growing back: the offset is kept.
+  layout(600);
+  scrollTo(0);
+  layout(300);
+  assert.equal(scrolled.length, 2);
+  assert.equal(layouts.length, 5);
 });

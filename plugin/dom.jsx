@@ -252,6 +252,34 @@ function HorizontalScroller({ref, onLayout, children, ...props}) {
   </ScrollView>;
 }
 
+// How close to the end (px) a vertical scroll view must be for its end to stay in view when it shrinks.
+const NEAR_END = 96;
+
+// A vertical scroll view keeps its end in view when it shrinks (the keyboard opens, a composer in a footer below grows)
+// while it was scrolled to or near the end, as a chat does: a browser keeps the offset, which on a phone hides the last
+// lines behind the keyboard. Anywhere else the reader's offset is kept.
+function VerticalScroller({ref, onLayout, onScroll, onContentSizeChange, ...props}) {
+  const scrollRef = useRef(null);
+  // Last known scroll offset, viewport height and content height.
+  const metrics = useRef({offset: 0, viewport: 0, content: 0});
+  React.useImperativeHandle(ref, () => scrollRef.current);
+  return <ScrollView {...props} ref={scrollRef} scrollEventThrottle={16} onLayout={event => {
+    onLayout?.(event);
+    const height = event.nativeEvent.layout.height;
+    const {offset, viewport, content} = metrics.current;
+    metrics.current.viewport = height;
+    if (viewport > 0 && height < viewport && content - offset - viewport <= NEAR_END) {
+      scrollRef.current?.scrollToEnd({animated: false});
+    }
+  }} onScroll={event => {
+    onScroll?.(event);
+    metrics.current.offset = event.nativeEvent.contentOffset.y;
+  }} onContentSizeChange={(width, height) => {
+    onContentSizeChange?.(width, height);
+    metrics.current.content = height;
+  }}/>;
+}
+
 // Upstream handlers test the pressed element as a DOM element: Element.matches (DropdownMenu's sheet trigger asks
 // ':disabled, [aria-disabled="true"]'), and a row's click (Item: a press in its padding runs its action) asks
 // currentTarget.contains(target) and target.closest('button, a, …'). A native press always lands on the innermost
@@ -293,6 +321,30 @@ function soleElement(children) {
   const passesThrough = type === React.Fragment || type?.$$typeof === Symbol.for('react.context') ||
     type?.$$typeof === Symbol.for('react.provider') || type?.$$typeof === Symbol.for('react.consumer');
   return passesThrough ? soleElement(props.children) : true;
+}
+
+// Whether a box paints something a nested Text cannot: a fill, a border or padding (a Token or a chip in a line).
+function drawsBox(box) {
+  for (const [key, value] of Object.entries(box)) {
+    if (value == null || value === 0 || value === '0px') continue;
+    if (key.startsWith('padding')) return true;
+    if (/^border\w*Width$/.test(key) && box.borderStyle !== 'none') return true;
+    if (key === 'backgroundColor' && value !== 'transparent' && !/^rgba\(.*,\s*0\)$/.test(value)) return true;
+  }
+  return false;
+}
+
+// Text alone: strings, or one element such as Astryx Link's label (an icon beside it makes two).
+// Whether `children` open with an element rather than words (fragments looked into).
+function startsWithElement(children) {
+  const [first] = React.Children.toArray(children).filter(child => typeof child !== 'boolean' && child != null);
+  if (first == null || typeof first === 'string' || typeof first === 'number') return false;
+  return first.type === React.Fragment ? startsWithElement(first.props.children) : React.isValidElement(first);
+}
+
+function textOnly(children) {
+  const items = React.Children.toArray(children);
+  return items.every(child => typeof child === 'string' || typeof child === 'number') || soleElement(children);
 }
 
 function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ...props}) {
@@ -404,6 +456,11 @@ function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ..
     if (checked !== !!props.checked) props.onChange?.({...event, target, currentTarget: target});
     props.onClick?.(event);
   }
+  const fieldEvent = event => {
+    const target = matchableTarget(event?.currentTarget ?? event?.target, tag, props, disabled);
+    return {type: event?.type, target, currentTarget: target, relatedTarget: null, nativeEvent: event?.nativeEvent,
+      preventDefault() {}, stopPropagation() {}};
+  };
   const press = (event, activate = isChoiceInput ? changeChoice : props.onClick) => {
     event.stopPropagation();
     if (disabled) return;
@@ -420,6 +477,10 @@ function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ..
   let view;
   if (props.role === 'tooltip' || flat.visibility === 'hidden' || flat.clip === 'rect(0, 0, 0, 0)' || flat.display === 'none') {
     view = null;
+  } else if (flat.display === 'contents') {
+    // No box of its own (Astryx Tooltip and Popover wrap their triggers in one): its children lay out as the
+    // parent's, inherited text style still passing through, so a run inside a line of text stays in that line.
+    view = insideText ? children : textChildren(children);
   } else if (svg[tag]) {
     const Component = svg[tag];
     const svgProps = {...props};
@@ -443,6 +504,20 @@ function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ..
     view = renderImage(props, box, nativeRef);
   } else if ((tag === 'input' || tag === 'textarea') && !isButton) {
     if (tag === 'textarea' && props.rows && !box.height) box.minHeight = Math.max(box.minHeight || 0, props.rows * (text.lineHeight || 20));
+    // A multi-line field on iOS puts all of the line height's extra space above the text (the web splits it above and
+    // below), which sits the text low in its box. Move half of it from the top padding to the bottom: same box, the
+    // text centered on its line as on the web. 1.21: the line height of the theme's typeface (Inter) per font size.
+    if (tag === 'textarea' && Platform.OS === 'ios' && textStyle.lineHeight && textStyle.fontSize) {
+      const shift = Math.max(0, (textStyle.lineHeight - textStyle.fontSize * 1.21) / 2);
+      const top = box.paddingTop ?? box.paddingBlockStart ?? box.paddingBlock ?? box.paddingVertical ?? box.padding ?? 0;
+      const bottom = box.paddingBottom ?? box.paddingBlockEnd ?? box.paddingBlock ?? box.paddingVertical ?? box.padding ?? 0;
+      if (shift > 0 && typeof top === 'number' && typeof bottom === 'number') {
+        delete box.paddingBlockStart;
+        delete box.paddingBlockEnd;
+        box.paddingTop = Math.max(0, top - shift);
+        box.paddingBottom = bottom + shift + Math.min(0, top - shift);
+      }
+    }
     // Keep the CSS line box in Yoga and let UITextField center its own font within it.
     if (tag === 'input' && Platform.OS === 'ios' && textStyle.lineHeight != null) {
       if (box.height == null && box.minHeight == null) box.minHeight = textStyle.lineHeight;
@@ -451,17 +526,20 @@ function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ..
     view = <TextInput {...native} textAlignVertical={tag === 'textarea' ? 'top' : 'center'} style={[box,textStyle]} multiline={tag === 'textarea'} value={props.value}
       placeholder={props.placeholder}
       secureTextEntry={props.type === 'password'} keyboardType={props.type === 'email' ? 'email-address' : 'default'}
+      // Focus and blur reach the upstream field (TextArea, TextInput) as DOM-like events on this host.
+      onFocus={props.onFocus && (event => props.onFocus(fieldEvent(event)))}
+      onBlur={props.onBlur && (event => props.onBlur(fieldEvent(event)))}
       editable={!disabled && !props.readOnly} onChangeText={value => {
         const target = {value};
         const event = {target, currentTarget: target};
         props.onChange?.(event);
         props.onInput?.(event);
       }}/>;
-  } else if (insideText && ['inline', 'inline-flex'].includes(flat.display) && (tag === 'a' || tag === 'button') &&
-      (isButton || props.onClick || isAnchor)) {
-    // Astryx Link roots are inline-flex (inline only inside a clamped Text). Inside text either one is a run of
-    // the line: a native box there is laid out apart from the text, so a long URL overlaps it and overflows.
-    // Astryx Link renders a button when the caller provides onClick without href.
+  } else if (insideText && (tag === 'a' || tag === 'button') && (isButton || props.onClick || isAnchor) &&
+    (flat.display === 'inline' || flat.display === 'inline-flex' && textOnly(children) && !drawsBox(box))) {
+    // Astryx Link renders a button when the caller provides onClick without href, an inline-flex box: on the web it
+    // sits on the line's baseline. A View in a Text is an attachment whose bottom edge sits there instead, which
+    // lifts its words above the line, so a plain one (text alone, nothing drawn) joins the text as a pressable run.
     const isLink = tag === 'a' || props.role === 'link' || props.className?.split(/\s+/).includes('astryx-link');
     view = <Text {...native} style={textStyle} accessibilityRole={isLink ? 'link' : 'button'}
       accessibilityState={{disabled}} onPress={!disabled && (props.onClick || isAnchor) ? press : undefined}>
@@ -487,7 +565,11 @@ function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ..
     else if (props['data-pressable-container'] === 'true') view = <ChoiceContainer {...controlProps}/>;
     else if (tab) view = <TabPressable {...controlProps} selected={selected}/>;
     else view = <Pressable {...controlProps}/>;
-  } else if (inline.has(tag) && !insideText && lineClamp == null && flat.display !== 'contents' && soleElement(children)) {
+  } else if (inline.has(tag) && !insideText && flat.display !== 'contents' && soleElement(children) &&
+      (lineClamp == null || ['flex', 'inline-flex'].includes(parentStyle.display))) {
+    // A flex item is a block, whatever its tag: a Button's label span (ellipsis) around a caller's row of an icon and a
+    // heading lays the row out as a box, which clamps its own text; as a Text it would make the row an attachment on
+    // the label's baseline and its icons text.
     // An inline box around one element (a label slot around a caller's Text) holds no text run of its own. As a
     // native Text it would make the element a nested Text, which drops its own numberOfLines; CSS lays a block
     // inside an inline out as its own block, so a View keeps the child's clamp. Text styles still flow through
@@ -495,8 +577,11 @@ function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ..
     view = <View {...native} style={box}>{children}</View>;
   } else if (inline.has(tag) && flat.display !== 'contents' && children != null && (insideText || !isFlexContainer
       && !(tag === 'span' && box.flexGrow && ['flex','inline-flex'].includes(parentStyle.display)))) {
+    // iOS takes a paragraph's line height from its first character, and an element inline in the text (an icon before
+    // a title) is an attachment that carries none: a zero-width space opens the line instead, with the text's style.
+    const opensWithElement = !insideText && Platform.OS === 'ios' && textStyle.lineHeight != null && startsWithElement(children);
     view = <Text {...native} style={[box,textStyle]} numberOfLines={insideText ? undefined : lineClamp}>
-      <InText.Provider value>{children}</InText.Provider></Text>;
+      {opensWithElement ? '\u200B' : null}<InText.Provider value>{children}</InText.Provider></Text>;
   } else {
 
     if (tag === 'table') box.alignSelf = 'stretch';
@@ -514,7 +599,7 @@ function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ..
           delete box[key];
         }
       }
-      const Scroller = horizontal ? HorizontalScroller : ScrollView;
+      const Scroller = horizontal ? HorizontalScroller : VerticalScroller;
       view = <Scroller {...native} keyboardShouldPersistTaps="handled"
         showsHorizontalScrollIndicator={flat.scrollbarWidth !== 'none'}
         showsVerticalScrollIndicator={flat.scrollbarWidth !== 'none'}
@@ -523,5 +608,5 @@ function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ..
       </Scroller>;
     } else view = <View {...native} style={box}>{body}</View>;
   }
-  return <ParentStyle.Provider value={flat}><HtmlHostContext.Provider value={SourceHost}><Theme.Provider value={theme}><Typography.Provider value={text}>{view}</Typography.Provider></Theme.Provider></HtmlHostContext.Provider></ParentStyle.Provider>;
+  return <ParentStyle.Provider value={flat.display === 'contents' ? parentStyle : flat}><HtmlHostContext.Provider value={SourceHost}><Theme.Provider value={theme}><Typography.Provider value={text}>{view}</Typography.Provider></Theme.Provider></HtmlHostContext.Provider></ParentStyle.Provider>;
 }

@@ -68,6 +68,8 @@ const nativeSurfaces = new Map([
   ['hooks/useAnnounceRenderedText', 'useAnnounceRenderedText'],
   // Anchored popovers have no native presentation: menus and popovers open as Astryx's own bottom sheet.
   ['hooks/useAdaptivePresentation', 'useAdaptivePresentation'],
+  // Phones have no hover: a tooltip is never shown, and its wrapper around the trigger is left out.
+  ['Tooltip/Tooltip', 'Tooltip'],
 ]);
 
 // Where a surface's native version lives, when not in surfaces.jsx: the clickable container reads presses, which
@@ -264,6 +266,29 @@ function adaptNativeIconSize(program, filename, t) {
   ));
 }
 
-module.exports = {adaptNativeButtonLoading, adaptNativeIconSize, adaptNativeMenuBottomSheet, adaptNativeSpinner,
+// A menu row picked in the bottom sheet runs its action once the sheet is gone (surfaces afterSheets), so an action
+// that presents something native (a picker, a share sheet) is not lost behind the sheet's dismissal on iOS.
+function adaptNativeMenuSelect(program, filename, t) {
+  if (!/[/\\]@astryxdesign[/\\]core[/\\]src[/\\]DropdownMenu[/\\]MenuBottomSheetActionList\.tsx$/.test(filename)) return;
+  const deferred = program.scope.generateUidIdentifier('afterSheetsItem');
+  let replaced = 0;
+  program.traverse({
+    CallExpression(call) {
+      if (!call.get('callee').isIdentifier({name: 'onSelect'})) return;
+      const [item] = call.get('arguments');
+      if (!item?.isIdentifier({name: 'item'})) return;
+      item.replaceWith(t.callExpression(t.cloneNode(deferred), [item.node]));
+      replaced += 1;
+    },
+  });
+  if (!replaced) throw program.buildCodeFrameError('Update the Astryx Native menu select transform for this version of Astryx.');
+  program.unshiftContainer('body', t.importDeclaration(
+    [t.importSpecifier(deferred, t.identifier('afterSheetsItem'))],
+    t.stringLiteral('@subiz/babel-plugin-astryx-native/surfaces'),
+  ));
+}
+
+
+module.exports = {adaptNativeButtonLoading, adaptNativeIconSize, adaptNativeMenuBottomSheet, adaptNativeMenuSelect, adaptNativeSpinner,
   adaptNativeSwitch, adaptNativeSurface, adaptNativeTimestamp, packageSource, sourceComponents, sourceEntry,
   singleReexport};

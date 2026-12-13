@@ -63,7 +63,8 @@ export function cssLength(expression, vars, units, seen = new Set()) {
     }
     return resolve(args[0]);
   }
-  const values = args.map(resolve);
+  // Each argument of min(), max() and clamp() is a calculation of its own ("var(--a) - var(--b)"), not one value.
+  const values = args.map(arg => resolve('calc(' + arg + ')'));
   if (values.some(n => n == null)) return;
   if (fn[1] === 'min') return Math.min(...values);
   if (fn[1] === 'max') return Math.max(...values);
