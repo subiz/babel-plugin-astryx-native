@@ -32,6 +32,37 @@ const simpleSelector = /^([a-z][a-z\d-]*)?((?::disabled|\[[a-z][\w-]*(?:=(?:"[^"
 // Element.matches for one host, read from its own props: a tag, `:disabled` and attribute selectors, comma
 // separated (what upstream asks of a pressed control, e.g. `:disabled, [aria-disabled="true"]`). There is no tree,
 // so a selector about other elements (descendants, siblings, other pseudo-classes) never matches.
+function openHref(href, navigateRelative) {
+  if (/^[a-z][a-z\d+.-]*:/i.test(href)) {
+    Linking.openURL(href).catch(error => console.warn('Unable to open link', error));
+  } else {
+    navigateRelative(href);
+  }
+}
+
+// Astryx's clickable container (ClickableCard, ListItem, Item, SelectableCard, …) on mobile. Upstream finds out from
+// the DOM whether a press on the container belongs to a control inside it (`closest`, `instanceof Element`, the text
+// selection, the container's ref), none of which exists here, so the press never reached `onClick`. On mobile the
+// responder already gives a press to the innermost pressable: a nested button or link takes its own press and the
+// container only gets presses on itself. So the container runs the caller's onClick, then opens `href` unless the
+// caller prevented it. The hidden interactive element stays for its accessible role only.
+export function useClickableContainerProxy({onClick, href, disabled = false}) {
+  const navigateRelative = useContext(RelativeLinkHandler);
+  const click = event => {
+    if (disabled) return;
+    onClick?.(event);
+    if (event?.defaultPrevented || typeof href !== 'string' || !href.trim()) return;
+    if (/^\s*(javascript|data|vbscript):/i.test(href)) return;
+    openHref(href.trim(), navigateRelative);
+  };
+  return {onClick: click, onMouseUp: undefined, onPointerDown: undefined, onPointerDownCapture: undefined};
+}
+
+export function useClickableContainer(options) {
+  const {onClick, onMouseUp, onPointerDown} = useClickableContainerProxy(options);
+  return {onClick, onMouseUp, onPointerDown};
+}
+
 export function hostMatches(tag, props, selectors) {
   return String(selectors).split(',').some(selector => {
     const match = simpleSelector.exec(selector.trim());
@@ -342,13 +373,7 @@ function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ..
       get defaultPrevented() { return event.defaultPrevented; },
       preventDefault() { event.preventDefault(); }, stopPropagation() { event.stopPropagation(); }};
     activate?.(click);
-    if (isAnchor && !event.defaultPrevented) {
-      if (/^[a-z][a-z\d+.-]*:/i.test(href)) {
-        Linking.openURL(href).catch(error => console.warn('Unable to open link', error));
-      } else {
-        navigateRelative(href);
-      }
-    }
+    if (isAnchor && !event.defaultPrevented) openHref(href, navigateRelative);
   };
   const choiceLabel = choice && (props.htmlFor === choice.id || props.id && props.id === choice.descriptionID);
   const selected = props['aria-current'] === 'true' || props['aria-current'] === true || props['aria-selected'] === true;

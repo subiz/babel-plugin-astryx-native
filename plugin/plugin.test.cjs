@@ -255,6 +255,35 @@ test('a pressed host answers Element.matches from its own props', () => {
   assert.equal(hostMatches('button', {}, 'div > button, :focus-visible'), false);
 });
 
+test('a clickable container runs its onClick and opens its href from a native press', () => {
+  const React = require('react');
+  const {renderToStaticMarkup} = require('react-dom/server');
+  const native = {I18nManager: {}, useWindowDimensions: () => ({width: 320, height: 640}),
+    useColorScheme: () => 'light', StyleSheet: {flatten: style => style}, Linking: {openURL: async () => {}}};
+  const runtime = nativeModule('plugin/runtime.jsx', native);
+  const {useClickableContainer} = nativeModule('plugin/dom.jsx', native, {'./runtime': runtime, './media': {}});
+  const visited = [];
+  const press = options => {
+    let result;
+    function Probe() { result = useClickableContainer(options); return null; }
+    renderToStaticMarkup(React.createElement(runtime.RelativeLinkHandler.Provider, {value: href => visited.push(href)},
+      React.createElement(Probe)));
+    let prevented = false;
+    result.onClick({get defaultPrevented() { return prevented; }, preventDefault() { prevented = true; }});
+    return result;
+  };
+  const clicks = [];
+  const result = press({onClick: () => clicks.push('card'), containerRef: {current: null}});
+  assert.deepEqual(clicks, ['card']);
+  assert.equal(result.onMouseUp, undefined);
+  press({onClick: () => clicks.push('disabled'), disabled: true});
+  assert.deepEqual(clicks, ['card']);
+  press({href: '/records/8263'});
+  press({href: '/blocked', onClick: event => event.preventDefault()});
+  press({href: 'javascript:alert(1)'});
+  assert.deepEqual(visited, ['/records/8263']);
+});
+
 test('Astryx DropdownMenu loads its touch sheet up front on native and opens it in the gorhom sheet', () => {
   const path = require('node:path');
   const {packageSource} = require('./source.cjs');

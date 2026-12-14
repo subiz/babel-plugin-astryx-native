@@ -57,6 +57,7 @@ function singleReexport(importPath, filename, babel) {
 // These browser surfaces own a top-layer window or a second React root.
 // Keep the calling component's state machine and present its content on mobile.
 const nativeSurfaces = new Map([
+  ['hooks/useClickableContainer', ['useClickableContainer', 'useClickableContainerProxy']],
   ['theme/useTheme', ['useTheme', 'useThemeName']],
   ['BottomSheet/BottomSheet', 'BottomSheet'],
   ['Dialog/Dialog', 'Dialog'],
@@ -65,6 +66,12 @@ const nativeSurfaces = new Map([
   ['Toast/useToast', 'useToast'],
   ['hooks/useAnnounce', 'useAnnounce'],
   ['hooks/useAnnounceRenderedText', 'useAnnounceRenderedText'],
+]);
+
+// Where a surface's native version lives, when not in surfaces.jsx: the clickable container reads presses, which
+// the native hosts own.
+const nativeSurfaceModules = new Map([
+  ['hooks/useClickableContainer', '@subiz/babel-plugin-astryx-native/dom'],
 ]);
 
 // A surface one Astryx module presents its own way on mobile: DropdownMenu's touch menu opens in the gorhom sheet,
@@ -82,7 +89,8 @@ function adaptNativeSurface(statement, filename, t) {
   const binding = nativeSurfaces.get(targetKey);
   if (!binding) return;
   const importer = filename.split(path.sep).join('/').split('/@astryxdesign/core/src/')[1]?.replace(/\.[jt]sx?$/, '');
-  const surfaceModule = nativeSurfaceOverrides.get(importer)?.get(targetKey) ?? '@subiz/babel-plugin-astryx-native/surfaces';
+  const surfaceModule = nativeSurfaceOverrides.get(importer)?.get(targetKey) ?? nativeSurfaceModules.get(targetKey) ??
+    '@subiz/babel-plugin-astryx-native/surfaces';
   const names = [].concat(binding);
   const moved = declaration.specifiers.filter(spec => spec.importKind !== 'type' && spec.exportKind !== 'type' &&
     names.includes((spec.imported ?? spec.local)?.name));
