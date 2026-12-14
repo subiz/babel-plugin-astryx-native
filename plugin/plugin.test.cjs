@@ -508,11 +508,13 @@ test('inline links stay inside the native text flow and forward presses', t => {
   const paragraph = host('div', null,
     host('span', null, 'Read ', host('button', {id: 'terms', className: 'astryx-link custom', style, onClick},
       host('span', null, 'the terms')), ' and ',
-    host('a', {id: 'privacy', href: '/privacy', style: {color: '#0066ff'}, onClick}, 'the privacy policy'), '.'),
+    host('a', {id: 'privacy', href: '/privacy', style: {color: '#0066ff'}, onClick}, 'the privacy policy'), ', see ',
+    host('a', {id: 'docs', href: '/docs', style: {display: 'inline-flex', color: '#0066ff'}, onClick},
+      host('span', null, 'the docs')), '.'),
     host('button', {id: 'standalone', className: 'astryx-link', style, onClick}, 'Learn more'));
   const markup = renderToStaticMarkup(React.createElement(runtime.RelativeLinkHandler.Provider, {value: navigate}, paragraph));
-  assert.match(markup, /Read the terms and the privacy policy\./);
-  for (const id of ['terms', 'privacy']) {
+  assert.match(markup, /Read the terms and the privacy policy, see the docs\./);
+  for (const id of ['terms', 'privacy', 'docs']) {
     const {name, props} = captured.get(id);
     assert.equal(name, 'Text');
     assert.equal(props.accessibilityRole, 'link');
@@ -520,8 +522,8 @@ test('inline links stay inside the native text flow and forward presses', t => {
     props.onPress({currentTarget: id, stopPropagation() {}});
   }
   assert.equal(captured.get('standalone').name, 'Pressable');
-  assert.deepEqual(navigate.mock.calls.map(call => call.arguments), [['/privacy']]);
-  assert.deepEqual(onClick.mock.calls.map(({arguments: args}) => args[0].currentTarget), ['terms', 'privacy']);
+  assert.deepEqual(navigate.mock.calls.map(call => call.arguments), [['/privacy'], ['/docs']]);
+  assert.deepEqual(onClick.mock.calls.map(({arguments: args}) => args[0].currentTarget), ['terms', 'privacy', 'docs']);
 });
 
 test('native anchors dispatch relative hrefs to the app and absolute URLs to Linking', t => {

@@ -358,7 +358,10 @@ function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ..
         props.onChange?.(event);
         props.onInput?.(event);
       }}/>;
-  } else if (insideText && flat.display === 'inline' && (tag === 'a' || tag === 'button') && (isButton || props.onClick || isAnchor)) {
+  } else if (insideText && ['inline', 'inline-flex'].includes(flat.display) && (tag === 'a' || tag === 'button') &&
+      (isButton || props.onClick || isAnchor)) {
+    // Astryx Link roots are inline-flex (inline only inside a clamped Text). Inside text either one is a run of
+    // the line: a native box there is laid out apart from the text, so a long URL overlaps it and overflows.
     // Astryx Link renders a button when the caller provides onClick without href.
     const isLink = tag === 'a' || props.role === 'link' || props.className?.split(/\s+/).includes('astryx-link');
     view = <Text {...native} style={textStyle} accessibilityRole={isLink ? 'link' : 'button'}
