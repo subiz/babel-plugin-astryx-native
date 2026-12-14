@@ -169,5 +169,33 @@ function adaptNativeSpinner(program, filename, t, runtime) {
   ));
 }
 
-module.exports = {adaptNativeButtonLoading, adaptNativeSpinner, adaptNativeSwitch, adaptNativeSurface, packageSource,
-  sourceComponents, sourceEntry, singleReexport};
+// Timestamp keeps its formatting, live updates, link and text upstream. Only its hover card goes: that card opens on
+// mouse hover or keyboard focus, which touch screens do not have, and it is loaded with a dynamic import(). On native
+// the chunk would be fetched next to `location.origin` (an app may define a fake `location`), and the card's
+// popover layer has no mobile presentation. The lazy card becomes a component that renders nothing, so the chunk
+// is never bundled nor requested.
+function adaptNativeTimestamp(program, filename, t) {
+  if (!/[/\\]@astryxdesign[/\\]core[/\\]src[/\\]Timestamp[/\\]Timestamp\.tsx$/.test(filename)) return;
+  let replaced = false;
+  program.traverse({
+    VariableDeclarator(declarator) {
+      if (!declarator.get('id').isIdentifier({name: 'LazyTimestampHoverCard'})) return;
+      const init = declarator.get('init');
+      if (!init.isCallExpression() || !init.get('callee').isIdentifier({name: 'lazy'})) return;
+      let loadsCard = false;
+      init.traverse({
+        CallExpression(call) {
+          const source = call.node.arguments[0];
+          if (call.get('callee').isImport() && t.isStringLiteral(source, {value: './TimestampHoverCard'})) loadsCard = true;
+        },
+      });
+      if (!loadsCard) return;
+      init.replaceWith(t.arrowFunctionExpression([], t.nullLiteral()));
+      replaced = true;
+    },
+  });
+  if (!replaced) throw program.buildCodeFrameError('Update the Astryx Native Timestamp transform for this version of Astryx.');
+}
+
+module.exports = {adaptNativeButtonLoading, adaptNativeSpinner, adaptNativeSwitch, adaptNativeSurface,
+  adaptNativeTimestamp, packageSource, sourceComponents, sourceEntry, singleReexport};

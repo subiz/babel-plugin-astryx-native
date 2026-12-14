@@ -224,6 +224,19 @@ test('Astryx Button hides the loading content as a group on native', () => {
   }
 });
 
+test('Astryx Timestamp drops its lazy hover card on native and keeps it on web', () => {
+  const path = require('node:path');
+  const {packageSource} = require('./source.cjs');
+  const demo = path.resolve('demo/SourceDemo.jsx');
+  const filename = path.resolve(path.dirname(demo), path.dirname(packageSource('./Timestamp', demo)), 'Timestamp.tsx');
+  for (const platform of ['android', 'ios', 'web']) {
+    const {code} = transformFileSync(filename, {caller: {name: 'metro', platform}});
+    assert.match(code, /LazyTimestampHoverCard/);
+    if (platform === 'web') assert.match(code, /import\(['"]\.\/TimestampHoverCard['"]\)/);
+    else assert.doesNotMatch(code, /TimestampHoverCard['"]/);
+  }
+});
+
 test('Astryx Spinner keeps its themed indicator and uses ActivityIndicator by default on native', () => {
   const path = require('node:path');
   const {compileFunction} = require('node:vm');
