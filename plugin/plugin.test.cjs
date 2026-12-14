@@ -526,6 +526,33 @@ test('inline links stay inside the native text flow and forward presses', t => {
   assert.deepEqual(onClick.mock.calls.map(({arguments: args}) => args[0].currentTarget), ['terms', 'privacy', 'docs']);
 });
 
+test('a percentage height fills a parent sized by its aspect ratio', () => {
+  const React = require('react');
+  const {renderToStaticMarkup} = require('react-dom/server');
+  const captured = new Map();
+  const capture = name => props => {
+    if (props.nativeID) captured.set(props.nativeID, {name, props});
+    return props.children ?? null;
+  };
+  const viewport = {width: 380, height: 800};
+  const native = {View: capture('View'), Text: capture('Text'), Pressable: capture('Pressable'),
+    I18nManager: {}, Platform: {OS: 'android'}, Dimensions: {get: () => viewport},
+    useWindowDimensions: () => viewport, StyleSheet: {flatten: style => style}, useColorScheme: () => 'light'};
+  const runtime = nativeModule('plugin/runtime.jsx', native, {'expo-image': {Image: capture('Image')}});
+  const media = nativeModule('plugin/media.js', native);
+  const {createSourceElement: host} = nativeModule('plugin/dom.jsx', native, {'./runtime': runtime, './media': media});
+  const fill = {display: 'block', width: '100%', height: '100%'};
+  renderToStaticMarkup(host('div', {style: {width: 64}},
+    host('div', {id: 'square', style: {position: 'relative', width: '100%', aspectRatio: '1'}},
+      host('div', {id: 'frame', style: fill}, host('img', {id: 'image', src: 'https://example.org/a.png', alt: 'a', style: fill}))),
+    host('div', {id: 'auto'}, host('div', {id: 'content', style: fill}))));
+  const style = id => [captured.get(id).props.style].flat(Infinity).filter(Boolean).reduce((a, s) => ({...a, ...s}), {});
+  assert.equal(captured.get('image').name, 'Image');
+  assert.equal(style('frame').height, '100%');
+  assert.equal(style('image').height, '100%');
+  assert.equal(style('content').height, undefined);
+});
+
 test('native anchors dispatch relative hrefs to the app and absolute URLs to Linking', t => {
   const React = require('react');
   const {renderToStaticMarkup} = require('react-dom/server');

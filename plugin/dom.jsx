@@ -242,8 +242,10 @@ function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ..
       && !['flex', 'inline-flex', 'grid', 'inline-grid'].includes(parentStyle.display)) box.width = '100%';
   // Percentage heights in a normal-flow, auto-height parent use the content's
   // intrinsic height. Yoga otherwise resolves them against a higher ancestor.
+  // An aspect ratio gives the parent a definite height (Thumbnail's square
+  // frame), so the percentage stays.
   if (box.height === '100%' && parentStyle !== rootStyle && !parentStyle.height && !parentStyle.flex && !parentStyle.flexGrow &&
-      parentStyle.position !== 'absolute') {
+      parentStyle.aspectRatio == null && parentStyle.position !== 'absolute') {
     delete box.height;
     delete flat.height;
   }
