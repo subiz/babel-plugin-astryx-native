@@ -12,11 +12,11 @@ import {Text, useTheme} from './runtime';
 const containerOffset = {top: 0, bottom: 0, left: 0, right: 0};
 const handleHeight = 24;
 
-function Backdrop(props) {
+export function Backdrop(props) {
   return <BottomSheetBackdrop {...props} appearsOnIndex={0} disappearsOnIndex={-1}/>;
 }
 
-function SheetBackground({style}) {
+export function SheetBackground({style}) {
   // Keep taps on blank parts of the sheet from reaching the backdrop.
   return <View pointerEvents="auto" style={style}/>;
 }

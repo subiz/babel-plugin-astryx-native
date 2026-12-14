@@ -237,6 +237,31 @@ test('Astryx Timestamp drops its lazy hover card on native and keeps it on web',
   }
 });
 
+test('Astryx DropdownMenu loads its touch sheet up front on native and opens it in the gorhom sheet', () => {
+  const path = require('node:path');
+  const {packageSource} = require('./source.cjs');
+  const demo = path.resolve('demo/SourceDemo.jsx');
+  const dir = path.resolve(path.dirname(demo), path.dirname(packageSource('./DropdownMenu', demo)));
+  for (const platform of ['android', 'ios', 'web']) {
+    const caller = {name: 'metro', platform};
+    const lazy = transformFileSync(path.join(dir, 'lazyMenuBottomSheet.ts'), {caller}).code;
+    const sheet = transformFileSync(path.join(dir, 'MenuBottomSheet.tsx'), {caller}).code;
+    if (platform === 'web') {
+      assert.match(lazy, /import\(['"]\.\/MenuBottomSheet['"]\)/);
+      assert.match(lazy, /import\(['"]\.\/MenuBottomSheetActionList['"]\)/);
+      assert.doesNotMatch(sheet, /menu-sheet/);
+      assert.match(sheet, /BottomSheet\/BottomSheet['"]/);
+      continue;
+    }
+    assert.doesNotMatch(lazy, /import\(/);
+    assert.match(lazy, /require\(['"]\.\/MenuBottomSheet['"]\)/);
+    assert.match(lazy, /require\(['"]\.\/MenuBottomSheetActionList['"]\)/);
+    assert.match(lazy, /\.lazy\)\(/);
+    assert.match(sheet, /require\(['"]@subiz\/babel-plugin-astryx-native\/menu-sheet['"]\)/);
+    assert.doesNotMatch(sheet, /BottomSheet\/BottomSheet['"]/);
+  }
+});
+
 test('Astryx Spinner keeps its themed indicator and uses ActivityIndicator by default on native', () => {
   const path = require('node:path');
   const {compileFunction} = require('node:vm');
