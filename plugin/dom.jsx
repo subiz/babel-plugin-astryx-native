@@ -26,6 +26,31 @@ const logical = {inlineSize: 'width', blockSize: 'height', minInlineSize: 'minWi
   borderBlockStartWidth: 'borderTopWidth', borderBlockStartColor: 'borderTopColor',
   borderBlockEndWidth: 'borderBottomWidth', borderBlockEndColor: 'borderBottomColor'};
 
+const disableable = new Set(['button', 'input', 'select', 'textarea', 'fieldset']);
+const simpleSelector = /^([a-z][a-z\d-]*)?((?::disabled|\[[a-z][\w-]*(?:=(?:"[^"]*"|'[^']*'|[^\]"']*))?\])*)$/i;
+
+// Element.matches for one host, read from its own props: a tag, `:disabled` and attribute selectors, comma
+// separated (what upstream asks of a pressed control, e.g. `:disabled, [aria-disabled="true"]`). There is no tree,
+// so a selector about other elements (descendants, siblings, other pseudo-classes) never matches.
+export function hostMatches(tag, props, selectors) {
+  return String(selectors).split(',').some(selector => {
+    const match = simpleSelector.exec(selector.trim());
+    if (!match || (!match[1] && !match[2])) return false;
+    if (match[1] && match[1].toLowerCase() !== tag) return false;
+    for (const [part] of match[2].matchAll(/:disabled|\[[^\]]*\]/g)) {
+      if (part === ':disabled') {
+        if (!disableable.has(tag) || !props.disabled) return false;
+        continue;
+      }
+      const [, name, quoted] = /^\[([\w-]+)(?:=(.*))?\]$/.exec(part);
+      const value = props[name === 'class' ? 'className' : name];
+      if (value == null || value === false) return false;
+      if (quoted !== undefined && String(value) !== quoted.replace(/^(["'])(.*)\1$/, '$2')) return false;
+    }
+    return true;
+  });
+}
+
 function nativeStyleValue(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
   let value = nativeStyleValue(raw.default);
@@ -305,7 +330,14 @@ function NativeElement({tag, ref, nativeRef = ref, children, viewport, style, ..
     event.stopPropagation();
     if (disabled) return;
     // Pressability already chose the innermost control, including a tap on its label.
-    const target = event.currentTarget;
+    // Upstream reads the pressed control as a DOM element (`currentTarget.matches(...)`); answer from its props.
+    let target = event.currentTarget;
+    if (target !== null && typeof target === 'object' && (typeof target.matches !== 'function' || target.matches.fromHost)) {
+      const matches = selectors => hostMatches(tag, props, selectors);
+      matches.fromHost = true;
+      if (Object.isExtensible(target)) Object.defineProperty(target, 'matches', {configurable: true, value: matches});
+      else target = Object.create(target, {matches: {value: matches}});
+    }
     const click = {type: 'click', button: 0, target, currentTarget: target, nativeEvent: event.nativeEvent,
       get defaultPrevented() { return event.defaultPrevented; },
       preventDefault() { event.preventDefault(); }, stopPropagation() { event.stopPropagation(); }};

@@ -237,6 +237,24 @@ test('Astryx Timestamp drops its lazy hover card on native and keeps it on web',
   }
 });
 
+test('a pressed host answers Element.matches from its own props', () => {
+  const native = {I18nManager: {}, useWindowDimensions: () => ({width: 320, height: 640}),
+    useColorScheme: () => 'light', StyleSheet: {flatten: style => style}};
+  const runtime = nativeModule('plugin/runtime.jsx', native);
+  const {hostMatches} = nativeModule('plugin/dom.jsx', native, {'./runtime': runtime, './media': {}});
+  const either = ':disabled, [aria-disabled="true"]';
+  assert.equal(hostMatches('button', {}, either), false);
+  assert.equal(hostMatches('button', {disabled: true}, either), true);
+  assert.equal(hostMatches('div', {disabled: true}, ':disabled'), false);
+  assert.equal(hostMatches('button', {'aria-disabled': 'true'}, either), true);
+  assert.equal(hostMatches('button', {'aria-disabled': true}, either), true);
+  assert.equal(hostMatches('button', {'aria-disabled': 'false'}, either), false);
+  assert.equal(hostMatches('button', {role: 'menuitem'}, "button[role='menuitem']"), true);
+  assert.equal(hostMatches('button', {role: 'menuitem'}, 'a[role]'), false);
+  assert.equal(hostMatches('button', {className: 'x'}, '[class]'), true);
+  assert.equal(hostMatches('button', {}, 'div > button, :focus-visible'), false);
+});
+
 test('Astryx DropdownMenu loads its touch sheet up front on native and opens it in the gorhom sheet', () => {
   const path = require('node:path');
   const {packageSource} = require('./source.cjs');
