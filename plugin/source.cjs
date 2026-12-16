@@ -202,7 +202,8 @@ function adaptNativeTimestamp(program, filename, t) {
     VariableDeclarator(declarator) {
       if (!declarator.get('id').isIdentifier({name: 'LazyTimestampHoverCard'})) return;
       const init = declarator.get('init');
-      if (!init.isCallExpression() || !init.get('callee').isIdentifier({name: 'lazy'})) return;
+      // React's lazy() up to Astryx 0.7.18, its own lazySurface() since.
+      if (!init.isCallExpression() || !['lazy', 'lazySurface'].some(name => init.get('callee').isIdentifier({name}))) return;
       let loadsCard = false;
       init.traverse({
         CallExpression(call) {
