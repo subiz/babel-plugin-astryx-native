@@ -26,12 +26,6 @@ const logical = {inlineSize: 'width', blockSize: 'height', minInlineSize: 'minWi
   borderBlockStartWidth: 'borderTopWidth', borderBlockStartColor: 'borderTopColor',
   borderBlockEndWidth: 'borderBottomWidth', borderBlockEndColor: 'borderBottomColor'};
 
-const disableable = new Set(['button', 'input', 'select', 'textarea', 'fieldset']);
-const simpleSelector = /^([a-z][a-z\d-]*)?((?::disabled|\[[a-z][\w-]*(?:=(?:"[^"]*"|'[^']*'|[^\]"']*))?\])*)$/i;
-
-// Element.matches for one host, read from its own props: a tag, `:disabled` and attribute selectors, comma
-// separated (what upstream asks of a pressed control, e.g. `:disabled, [aria-disabled="true"]`). There is no tree,
-// so a selector about other elements (descendants, siblings, other pseudo-classes) never matches.
 function openHref(href, navigateRelative) {
   if (/^[a-z][a-z\d+.-]*:/i.test(href)) {
     Linking.openURL(href).catch(error => console.warn('Unable to open link', error));
@@ -61,25 +55,6 @@ export function useClickableContainerProxy({onClick, href, disabled = false}) {
 export function useClickableContainer(options) {
   const {onClick, onMouseUp, onPointerDown} = useClickableContainerProxy(options);
   return {onClick, onMouseUp, onPointerDown};
-}
-
-export function hostMatches(tag, props, selectors) {
-  return String(selectors).split(',').some(selector => {
-    const match = simpleSelector.exec(selector.trim());
-    if (!match || (!match[1] && !match[2])) return false;
-    if (match[1] && match[1].toLowerCase() !== tag) return false;
-    for (const [part] of match[2].matchAll(/:disabled|\[[^\]]*\]/g)) {
-      if (part === ':disabled') {
-        if (!disableable.has(tag) || !props.disabled) return false;
-        continue;
-      }
-      const [, name, quoted] = /^\[([\w-]+)(?:=(.*))?\]$/.exec(part);
-      const value = props[name === 'class' ? 'className' : name];
-      if (value == null || value === false) return false;
-      if (quoted !== undefined && String(value) !== quoted.replace(/^(["'])(.*)\1$/, '$2')) return false;
-    }
-    return true;
-  });
 }
 
 function nativeStyleValue(raw) {

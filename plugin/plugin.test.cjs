@@ -237,24 +237,6 @@ test('Astryx Timestamp drops its lazy hover card on native and keeps it on web',
   }
 });
 
-test('a pressed host answers Element.matches from its own props', () => {
-  const native = {I18nManager: {}, useWindowDimensions: () => ({width: 320, height: 640}),
-    useColorScheme: () => 'light', StyleSheet: {flatten: style => style}};
-  const runtime = nativeModule('plugin/runtime.jsx', native);
-  const {hostMatches} = nativeModule('plugin/dom.jsx', native, {'./runtime': runtime, './media': {}});
-  const either = ':disabled, [aria-disabled="true"]';
-  assert.equal(hostMatches('button', {}, either), false);
-  assert.equal(hostMatches('button', {disabled: true}, either), true);
-  assert.equal(hostMatches('div', {disabled: true}, ':disabled'), false);
-  assert.equal(hostMatches('button', {'aria-disabled': 'true'}, either), true);
-  assert.equal(hostMatches('button', {'aria-disabled': true}, either), true);
-  assert.equal(hostMatches('button', {'aria-disabled': 'false'}, either), false);
-  assert.equal(hostMatches('button', {role: 'menuitem'}, "button[role='menuitem']"), true);
-  assert.equal(hostMatches('button', {role: 'menuitem'}, 'a[role]'), false);
-  assert.equal(hostMatches('button', {className: 'x'}, '[class]'), true);
-  assert.equal(hostMatches('button', {}, 'div > button, :focus-visible'), false);
-});
-
 test('a clickable container runs its onClick and opens its href from a native press', () => {
   const React = require('react');
   const {renderToStaticMarkup} = require('react-dom/server');
@@ -284,7 +266,7 @@ test('a clickable container runs its onClick and opens its href from a native pr
   assert.deepEqual(visited, ['/records/8263']);
 });
 
-test('Astryx DropdownMenu loads its touch sheet up front on native and opens it in the gorhom sheet', () => {
+test('Astryx DropdownMenu loads its touch sheet from the main bundle on native and opens it in the native BottomSheet', () => {
   const path = require('node:path');
   const {packageSource} = require('./source.cjs');
   const demo = path.resolve('demo/SourceDemo.jsx');
@@ -295,17 +277,14 @@ test('Astryx DropdownMenu loads its touch sheet up front on native and opens it 
     const sheet = transformFileSync(path.join(dir, 'MenuBottomSheet.tsx'), {caller}).code;
     if (platform === 'web') {
       assert.match(lazy, /import\(['"]\.\/MenuBottomSheet['"]\)/);
-      assert.match(lazy, /import\(['"]\.\/MenuBottomSheetActionList['"]\)/);
-      assert.doesNotMatch(sheet, /menu-sheet/);
       assert.match(sheet, /BottomSheet\/BottomSheet['"]/);
       continue;
     }
     assert.doesNotMatch(lazy, /import\(/);
     assert.match(lazy, /require\(['"]\.\/MenuBottomSheet['"]\)/);
     assert.match(lazy, /require\(['"]\.\/MenuBottomSheetActionList['"]\)/);
-    assert.match(lazy, /\.lazy\)\(/);
-    assert.match(sheet, /require\(['"]@subiz\/babel-plugin-astryx-native\/menu-sheet['"]\)/);
-    assert.doesNotMatch(sheet, /BottomSheet\/BottomSheet['"]/);
+    assert.match(sheet, /require\(['"]@subiz\/babel-plugin-astryx-native\/surfaces['"]\)/);
+    assert.doesNotMatch(sheet, /menu-sheet|BottomSheet\/BottomSheet['"]/);
   }
 });
 

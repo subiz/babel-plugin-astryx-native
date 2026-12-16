@@ -1,4 +1,4 @@
-const {adaptNativeButtonLoading, adaptNativeIconSize, adaptNativeMenuBottomSheet, adaptNativeMenuSelect, adaptNativeSpinner,
+const {adaptNativeButtonLoading, adaptNativeIconSize, adaptNativeMenuSelect, adaptNativeSpinner,
   adaptNativeSwitch, adaptNativeSurface, adaptNativeTimestamp, packageSource, sourceComponents, sourceEntry,
   singleReexport} = require('./source.cjs');
 const runtime = '@subiz/babel-plugin-astryx-native/runtime';
@@ -54,7 +54,6 @@ module.exports = function astryxNative(babel) {
             adaptNativeMenuSelect(program, state.filename, t);
             adaptNativeSwitch(program, state.filename, t);
             adaptNativeTimestamp(program, state.filename, t);
-            adaptNativeMenuBottomSheet(program, state.filename, t);
             for (const path of program.get('body')) {
               if (!path.isImportDeclaration() && !path.isExportNamedDeclaration()) continue;
               adaptNativeSurface(path, state.filename, t);

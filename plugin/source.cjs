@@ -78,12 +78,6 @@ const nativeSurfaceModules = new Map([
   ['hooks/useClickableContainer', '@subiz/babel-plugin-astryx-native/dom'],
 ]);
 
-// A surface one Astryx module presents its own way on mobile: DropdownMenu's touch menu opens in the gorhom sheet,
-// which drags and snaps to its rows like a platform action sheet.
-const nativeSurfaceOverrides = new Map([
-  ['DropdownMenu/MenuBottomSheet', new Map([['BottomSheet/BottomSheet', '@subiz/babel-plugin-astryx-native/menu-sheet']])],
-]);
-
 function adaptNativeSurface(statement, filename, t) {
   const declaration = statement.node;
   const source = declaration.source?.value;
@@ -92,9 +86,7 @@ function adaptNativeSurface(statement, filename, t) {
   const targetKey = target.split('/@astryxdesign/core/src/')[1];
   const binding = nativeSurfaces.get(targetKey);
   if (!binding) return;
-  const importer = filename.split(path.sep).join('/').split('/@astryxdesign/core/src/')[1]?.replace(/\.[jt]sx?$/, '');
-  const surfaceModule = nativeSurfaceOverrides.get(importer)?.get(targetKey) ?? nativeSurfaceModules.get(targetKey) ??
-    '@subiz/babel-plugin-astryx-native/surfaces';
+  const surfaceModule = nativeSurfaceModules.get(targetKey) ?? '@subiz/babel-plugin-astryx-native/surfaces';
   const names = [].concat(binding);
   const moved = declaration.specifiers.filter(spec => spec.importKind !== 'type' && spec.exportKind !== 'type' &&
     names.includes((spec.imported ?? spec.local)?.name));
@@ -219,33 +211,6 @@ function adaptNativeTimestamp(program, filename, t) {
   if (!replaced) throw program.buildCodeFrameError('Update the Astryx Native Timestamp transform for this version of Astryx.');
 }
 
-// DropdownMenu's touch sheet and its rows load with a dynamic import(). On native the chunk is fetched next to
-// `location.origin` (an app may define a fake `location`, which then serves its web page instead: "1:1:invalid
-// expression"), so the menu never opens. The sheet is the menu itself on mobile, so it stays: both modules are
-// imported up front and each import() resolves to the module already loaded. The upstream loaders, lazy() and
-// Suspense keep working unchanged.
-function adaptNativeMenuBottomSheet(program, filename, t) {
-  if (!/[/\\]@astryxdesign[/\\]core[/\\]src[/\\]DropdownMenu[/\\]lazyMenuBottomSheet\.ts$/.test(filename)) return;
-  const modules = new Map([['./MenuBottomSheet', null], ['./MenuBottomSheetActionList', null]]);
-  program.traverse({
-    CallExpression(call) {
-      const source = call.node.arguments[0];
-      if (!call.get('callee').isImport() || !t.isStringLiteral(source) || !modules.has(source.value)) return;
-      if (!modules.get(source.value)) {
-        modules.set(source.value, program.scope.generateUidIdentifier(source.value.slice(2)));
-      }
-      call.replaceWith(t.callExpression(t.memberExpression(t.identifier('Promise'), t.identifier('resolve')),
-        [t.cloneNode(modules.get(source.value))]));
-    },
-  });
-  if ([...modules.values()].some(id => !id)) {
-    throw program.buildCodeFrameError('Update the Astryx Native menu sheet transform for this version of Astryx.');
-  }
-  for (const [source, id] of modules) {
-    program.unshiftContainer('body', t.importDeclaration([t.importNamespaceSpecifier(id)], t.stringLiteral(source)));
-  }
-}
-
 // Icons inside a mobile touch sheet take one size up (sheet-scale.jsx): Icon's resolved size passes through
 // useSheetIconSize. Upstream still resolves the size (prop, contextual default, 'md').
 function adaptNativeIconSize(program, filename, t) {
@@ -290,6 +255,6 @@ function adaptNativeMenuSelect(program, filename, t) {
 }
 
 
-module.exports = {adaptNativeButtonLoading, adaptNativeIconSize, adaptNativeMenuBottomSheet, adaptNativeMenuSelect, adaptNativeSpinner,
+module.exports = {adaptNativeButtonLoading, adaptNativeIconSize, adaptNativeMenuSelect, adaptNativeSpinner,
   adaptNativeSwitch, adaptNativeSurface, adaptNativeTimestamp, packageSource, sourceComponents, sourceEntry,
   singleReexport};

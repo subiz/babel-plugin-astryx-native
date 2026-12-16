@@ -13,11 +13,11 @@ import {SheetIconScale} from './sheet-scale';
 const containerOffset = {top: 0, bottom: 0, left: 0, right: 0};
 const handleHeight = 24;
 
-export function Backdrop(props) {
+function Backdrop(props) {
   return <BottomSheetBackdrop {...props} appearsOnIndex={0} disappearsOnIndex={-1}/>;
 }
 
-export function SheetBackground({style}) {
+function SheetBackground({style}) {
   // Keep taps on blank parts of the sheet from reaching the backdrop.
   return <View pointerEvents="auto" style={style}/>;
 }

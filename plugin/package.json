@@ -9,8 +9,7 @@
     "./layout": "./layout.jsx",
     "./dom": "./dom.jsx",
     "./controls": "./controls.jsx",
-    "./surfaces": "./surfaces.jsx",
-    "./menu-sheet": "./menu-sheet.jsx"
+    "./surfaces": "./surfaces.jsx"
   },
   "files": [
     "index.cjs",
@@ -26,7 +25,6 @@
     "media.js",
     "surfaces.jsx",
     "selector-sheet.jsx",
-    "menu-sheet.jsx",
     "sheet-scale.jsx"
   ],
   "peerDependencies": {
